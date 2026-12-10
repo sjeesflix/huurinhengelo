@@ -278,3 +278,16 @@ input:disabled { background: var(--bg-2); color: var(--muted); }
 .stack label:not(.check) > :is(input, select, textarea) { display: block; margin-top: 5px; }
 .two, .addr, .feature-grid { align-items: end; }
 .form .lbl { display: block; }
+
+/* ───── inloggen / account maken */
+.auth { max-width: 520px; }
+.auth h1 { margin-bottom: .7em; }
+.auth .stack > .btn { align-self: flex-start; }
+.auth-links { margin: 14px 0 0; font-size: .92rem; }
+.auth-switch { margin-top: 24px; padding-top: 18px; border-top: 1px solid var(--line); color: var(--muted); }
+.auth-buttons { display: flex; gap: 10px; flex-wrap: wrap; margin: 6px 0 4px; }
+.panel .auth-buttons .btn { flex: 1; }
+.switch { display: inline-flex; align-items: center; gap: 6px; cursor: pointer; }
+.switch input { accent-color: var(--accent); }
+.stack label.opt { display: flex; }
+.opt input[type=radio] { width: auto; display: inline-block; margin: 4px 0 0; flex: none; }

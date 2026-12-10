@@ -10,6 +10,7 @@
 -- ─────────────────────────────────────────────────────────────
 create table if not exists public.profiles (
   id                uuid primary key references auth.users(id) on delete cascade,
+  email             text,
   display_name      text,
   phone             text,
   role              text not null default 'huurder' check (role in ('huurder','verhuurder')),
@@ -24,11 +25,28 @@ create table if not exists public.profiles (
   )
 );
 
+-- Bij registratie: profiel vullen met de gegevens uit het formulier (user metadata).
+-- Verhuurder wordt je alleen als naam, telefoon en akkoord huisregels zijn ingevuld; anders huurder.
+-- Beheerder wordt niemand bij registratie.
 create or replace function public.handle_new_user()
 returns trigger language plpgsql security definer set search_path = public as $$
+declare
+  m jsonb := coalesce(new.raw_user_meta_data, '{}'::jsonb);
+  wants_landlord boolean := m->>'role' = 'verhuurder'
+    and char_length(coalesce(m->>'display_name','')) >= 2
+    and char_length(coalesce(m->>'phone','')) >= 6
+    and coalesce((m->>'accepted_rules')::boolean, false);
 begin
-  insert into public.profiles (id, display_name)
-  values (new.id, split_part(new.email, '@', 1))
+  insert into public.profiles (id, email, display_name, phone, role, company_name, kvk, accepted_rules_at)
+  values (
+    new.id, new.email,
+    coalesce(nullif(m->>'display_name',''), split_part(new.email, '@', 1)),
+    nullif(m->>'phone',''),
+    case when wants_landlord then 'verhuurder' else 'huurder' end,
+    case when wants_landlord then nullif(m->>'company_name','') end,
+    case when wants_landlord and (m->>'kvk') ~ '^[0-9]{8}$' then m->>'kvk' end,
+    case when wants_landlord then now() end
+  )
   on conflict (id) do nothing;
   return new;
 end $$;
@@ -48,7 +66,7 @@ returns boolean language sql stable security definer set search_path = public as
   select coalesce((select role = 'verhuurder' or is_admin from public.profiles where id = auth.uid()), false);
 $$;
 
--- Gebruikers mogen hun eigen profiel wijzigen, maar nooit zichzelf beheerder maken
+-- Gebruikers mogen hun eigen profiel wijzigen, maar nooit zichzelf beheerder maken of hun e-mail hier aanpassen
 -- en niet terug van verhuurder naar huurder (dan zouden hun panden zonder eigenaar-rol staan).
 create or replace function public.profiles_guard()
 returns trigger language plpgsql security definer set search_path = public as $$
@@ -56,6 +74,7 @@ begin
   -- auth.uid() is leeg in de SQL Editor van Supabase: daar mag alles (zo maak je jezelf beheerder)
   if auth.uid() is not null and not public.is_admin() then
     new.is_admin := old.is_admin;
+    new.email := old.email;
     if old.role = 'verhuurder' then new.role := 'verhuurder'; end if;
   end if;
   return new;
@@ -262,7 +281,7 @@ create policy "foto verwijderen" on storage.objects for delete to authenticated
   using (bucket_id = 'photos' and (storage.foldername(name))[1] = auth.uid()::text);
 
 -- ─────────────────────────────────────────────────────────────
--- Na je eerste login: maak jezelf beheerder (vervang het e-mailadres)
--- update public.profiles set is_admin = true
---   where id = (select id from auth.users where email = 'jouw@email.nl');
+-- Eenmalig, na het aanmaken van je eigen account: maak jezelf beheerder (vervang het e-mailadres).
+-- Daarna wijs je andere beheerders aan via Beheer → Gebruikers op de site.
+-- update public.profiles set is_admin = true where email = 'jouw@email.nl';
 -- ─────────────────────────────────────────────────────────────

@@ -1,9 +1,9 @@
-import { createBackend, REPORT_REASONS } from './data.js?v=202612101934';
+import { createBackend, REPORT_REASONS } from './data.js?v=202612101945';
 import {
   CATEGORIES, HOUSING, SUBTYPES, STATUSES, fieldsFor, fieldLabel, fieldOptions,
   subtypeLabel, addressLine, makeTitle, normalizePostcode, getVal,
-} from './fields.js?v=202612101934';
-import { SITE_NAME, DEFAULT_CITY } from './config.js?v=202612101934';
+} from './fields.js?v=202612101945';
+import { SITE_NAME, DEFAULT_CITY } from './config.js?v=202612101945';
 
 const app = document.getElementById('app');
 let api;
@@ -94,11 +94,21 @@ function needLogin(next, intent) {
   return true;
 }
 function needVerhuurder(next) {
-  if (needLogin(next, 'verhuurder')) return true;
+  if (needLogin(next)) return true;
   if (api.user().isVerhuurder) return false;
   sessionStorage.setItem('hih-next', next);
   go('#/verhuurder');
   return true;
+}
+// Twee knoppen voor wie niet is ingelogd
+function authButtons(next, role) {
+  return `<div class="auth-buttons">
+    <a class="btn primary" href="#/registreren${role ? '?rol=' + role : ''}" data-next="${esc(next)}">Account maken</a>
+    <a class="btn" href="#/inloggen" data-next="${esc(next)}">Inloggen</a>
+  </div>`;
+}
+function bindAuthButtons(root = app) {
+  root.querySelectorAll('[data-next]').forEach((a) => a.addEventListener('click', () => sessionStorage.setItem('hih-next', a.dataset.next)));
 }
 function afterLogin() {
   const intent = sessionStorage.getItem('hih-intent');
@@ -140,7 +150,7 @@ views.home = async (params) => {
           <button class="btn primary">Zoeken</button>
         </div>
       </form>
-      <div class="stats"><span><b>${all.length}</b> panden</span><span><b>${totalInterest}</b> mensen op een shortlist</span></div>
+      ${all.length ? `<div class="stats"><span><b>${all.length}</b> ${all.length === 1 ? 'pand' : 'panden'}</span><span><b>${totalInterest}</b> mensen op een shortlist</span></div>` : ''}
     </div>
   </section>
   <section class="wrap">
@@ -173,7 +183,9 @@ views.home = async (params) => {
   delete clean.group;
   const list = Object.keys(clean).length ? await api.listProperties(clean) : all;
   $('#count').textContent = `${list.length} ${list.length === 1 ? 'pand' : 'panden'}`;
-  $('#results').innerHTML = list.length ? list.map(card).join('') : `<div class="empty">Geen panden gevonden. <a href="#/">Wis de filters</a></div>`;
+  $('#results').innerHTML = list.length ? list.map(card).join('')
+    : all.length ? `<div class="empty">Geen panden gevonden. <a href="#/">Wis de filters</a></div>`
+      : `<div class="empty"><strong>Nog geen panden.</strong><br>Verhuur je zelf iets in Hengelo of omgeving? <a href="#/aanbieden">Zet je pand er als eerste op.</a></div>`;
 };
 
 views.pand = async (params, id) => {
@@ -216,7 +228,7 @@ views.pand = async (params, id) => {
     side = `<div class="panel">
       <h3>${p.status === 'verhuurd' ? 'Zet je op de shortlist' : 'Interesse tonen'}</h3>
       <p class="muted">${intro}</p>
-      <div class="count-big"><b>${p.interest_count}</b> ${p.interest_count === 1 ? 'persoon staat' : 'mensen staan'} al op de shortlist</div>
+      <div class="count-big">${p.interest_count ? `<b>${p.interest_count}</b> ${p.interest_count === 1 ? 'persoon staat' : 'mensen staan'} al op de shortlist` : 'Nog niemand op de shortlist. Wees de eerste.'}</div>
       ${u ? `<form id="interest" class="stack">
           <label>Naam<input name="name" required minlength="2" value="${esc(u.name || '')}"></label>
           <label>E-mail<input name="email" type="email" required value="${esc(u.email)}"></label>
@@ -226,8 +238,7 @@ views.pand = async (params, id) => {
           <p class="fine">Alleen de verhuurder van dit pand ziet je gegevens. Je aanmelding is 6 maanden geldig en kun je altijd intrekken.</p>
           <button class="btn primary block">${p.status === 'verhuurd' ? 'Zet mij op de shortlist' : 'Ik heb interesse'}</button>
         </form>`
-        : `<a class="btn primary block" href="#/inloggen" id="loginToJoin">Inloggen om je aan te melden</a>
-           <p class="fine">Een account is gratis en maak je met alleen je e-mailadres.</p>`}
+        : `<p class="fine">Log in of maak een gratis account om je aan te melden.</p>${authButtons(`#/pand/${p.id}`)}`}
     </div>`;
   }
 
@@ -249,7 +260,7 @@ views.pand = async (params, id) => {
     </div>
   </div>`;
 
-  $('#loginToJoin')?.addEventListener('click', () => sessionStorage.setItem('hih-next', `#/pand/${p.id}`));
+  bindAuthButtons();
   $('#interest')?.addEventListener('submit', async (e) => {
     e.preventDefault();
     try { await api.addInterest(p.id, Object.fromEntries(new FormData(e.target))); toast('Je staat op de shortlist.'); render(); }
@@ -284,40 +295,127 @@ function reportDialog(p) {
 
 views.inloggen = async () => {
   if (api.user()) { afterLogin(); return; }
-  const intent = sessionStorage.getItem('hih-intent') === 'verhuurder' ? 'verhuurder' : 'huurder';
-  const demo = api.mode === 'demo';
-  app.innerHTML = `<div class="wrap page narrow">
-    <h1>Inloggen of account maken</h1>
-    <div class="choice" role="radiogroup" aria-label="Wat wil je doen?">
-      <label class="opt"><input type="radio" name="intent" value="huurder" ${intent === 'huurder' ? 'checked' : ''}>
-        <span><strong>Ik zoek een pand</strong><small>Reageren op panden en je op shortlists zetten.</small></span></label>
-      <label class="opt"><input type="radio" name="intent" value="verhuurder" ${intent === 'verhuurder' ? 'checked' : ''}>
-        <span><strong>Ik verhuur panden</strong><small>Panden plaatsen en shortlists beheren. Zelf reageren kan ook.</small></span></label>
-      ${demo ? `<label class="opt"><input type="radio" name="intent" value="admin">
-        <span><strong>Beheerder</strong><small>Alleen in de demo te kiezen, om de moderatie te proberen.</small></span></label>` : ''}
-    </div>
+  app.innerHTML = `<div class="wrap page auth">
+    <h1>Inloggen</h1>
     <form id="login" class="stack">
       <label>E-mailadres<input type="email" name="email" required autocomplete="email"></label>
-      <label class="check"><input type="checkbox" required> <span>Ik ga akkoord met de <a href="#/voorwaarden" target="_blank">voorwaarden</a> en de <a href="#/privacy" target="_blank">privacyverklaring</a>.</span></label>
-      <button class="btn primary">${demo ? 'Inloggen' : 'Stuur inloglink'}</button>
-      <p class="fine">${demo ? 'Demo zonder database: je bent direct ingelogd, er wordt geen mail verstuurd.' : 'Je ontvangt een inloglink per e-mail. Geen wachtwoord nodig.'}</p>
+      <label>Wachtwoord<input type="password" name="password" required autocomplete="current-password"></label>
+      <button class="btn primary">Inloggen</button>
     </form>
-    <div id="sent"></div>
+    <p class="auth-links"><a href="#/wachtwoord-vergeten">Wachtwoord vergeten?</a></p>
+    <p class="auth-switch">Nog geen account? <a href="#/registreren">Account maken</a></p>
   </div>`;
   $('#login').addEventListener('submit', async (e) => {
     e.preventDefault();
-    const choice = $('input[name=intent]:checked').value;
-    if (choice === 'verhuurder') sessionStorage.setItem('hih-intent', 'verhuurder'); else sessionStorage.removeItem('hih-intent');
+    const fd = new FormData(e.target);
+    const btn = e.target.querySelector('button'); btn.disabled = true;
+    try { await api.signIn(fd.get('email').trim(), fd.get('password')); renderNav(); afterLogin(); }
+    catch (err) { toast(err.message, 'err'); btn.disabled = false; }
+  });
+};
+
+views.registreren = async (params) => {
+  if (api.user()) { afterLogin(); return; }
+  const role = params.get('rol') === 'verhuurder' ? 'verhuurder' : 'huurder';
+  app.innerHTML = `<div class="wrap page auth">
+    <h1>Account maken</h1>
+    <form id="signup" class="stack">
+      <div class="choice" role="radiogroup" aria-label="Wat wil je doen?">
+        <label class="opt"><input type="radio" name="role" value="huurder" ${role === 'huurder' ? 'checked' : ''}>
+          <span><strong>Ik zoek een pand</strong><small>Reageren op panden en je op shortlists zetten.</small></span></label>
+        <label class="opt"><input type="radio" name="role" value="verhuurder" ${role === 'verhuurder' ? 'checked' : ''}>
+          <span><strong>Ik verhuur panden</strong><small>Panden plaatsen en shortlists beheren. Zelf reageren kan ook.</small></span></label>
+      </div>
+      <label>Voor- en achternaam<input name="name" required minlength="2" autocomplete="name"></label>
+      <label>E-mailadres<input type="email" name="email" required autocomplete="email"></label>
+      <div class="two">
+        <label>Wachtwoord <span class="muted">(min. 8 tekens)</span><input type="password" name="password" required minlength="8" autocomplete="new-password"></label>
+        <label>Herhaal wachtwoord<input type="password" name="password2" required minlength="8" autocomplete="new-password"></label>
+      </div>
+      <label>Telefoonnummer <span class="muted" id="phoneHint">(optioneel)</span><input name="phone" autocomplete="tel"></label>
+      <div id="landlordFields" class="stack">
+        <div class="two">
+          <label>Bedrijfsnaam <span class="muted">(optioneel)</span><input name="company" autocomplete="organization"></label>
+          <label>KvK-nummer <span class="muted">(optioneel)</span><input name="kvk" inputmode="numeric" pattern="[0-9]{8}" title="8 cijfers"></label>
+        </div>
+        <label class="check"><input type="checkbox" name="rules"> <span>Ik verhuur alleen panden waarvan ik eigenaar of gemachtigd beheerder ben, en houd me aan de <a href="#/voorwaarden" target="_blank">huisregels</a>.</span></label>
+      </div>
+      <label class="check"><input type="checkbox" required> <span>Ik ga akkoord met de <a href="#/voorwaarden" target="_blank">voorwaarden</a> en de <a href="#/privacy" target="_blank">privacyverklaring</a>.</span></label>
+      <button class="btn primary">Account maken</button>
+    </form>
+    <p class="auth-switch">Heb je al een account? <a href="#/inloggen">Inloggen</a></p>
+  </div>`;
+  const form = $('#signup');
+  const sync = () => {
+    const landlord = form.role.value === 'verhuurder';
+    $('#landlordFields').style.display = landlord ? '' : 'none';
+    form.phone.required = landlord;
+    form.rules.required = landlord;
+    $('#phoneHint').textContent = landlord ? '' : '(optioneel)';
+  };
+  form.querySelectorAll('input[name=role]').forEach((r) => r.addEventListener('change', sync));
+  sync();
+  form.addEventListener('submit', async (e) => {
+    e.preventDefault();
+    const fd = Object.fromEntries(new FormData(form));
+    if (fd.password !== fd.password2) { toast('De wachtwoorden zijn niet gelijk.', 'err'); form.password2.focus(); return; }
+    const btn = form.querySelector('button'); btn.disabled = true; btn.textContent = 'Bezig…';
     try {
-      const r = await api.signIn(new FormData(e.target).get('email'), choice);
-      if (r.sent) $('#sent').innerHTML = `<div class="panel ok"><p>Check je mail en klik op de inloglink.</p></div>`;
-      else { renderNav(); afterLogin(); }
+      const r = await api.signUp({ ...fd, email: fd.email.trim(), name: fd.name.trim() });
+      if (r.needsConfirm) {
+        app.innerHTML = `<div class="wrap page auth"><h1>Bevestig je e-mailadres</h1>
+          <p>We hebben een mail gestuurd naar <strong>${esc(fd.email)}</strong>. Klik op de link in die mail om je account te activeren. Daarna kun je inloggen.</p>
+          <p><a class="btn" href="#/inloggen">Naar inloggen</a></p></div>`;
+        return;
+      }
+      toast('Je account is aangemaakt.');
+      renderNav();
+      if (fd.role === 'verhuurder' && !sessionStorage.getItem('hih-next')) sessionStorage.setItem('hih-next', '#/aanbieden');
+      afterLogin();
+    } catch (err) { toast(err.message, 'err'); btn.disabled = false; btn.textContent = 'Account maken'; }
+  });
+};
+
+views['wachtwoord-vergeten'] = async () => {
+  app.innerHTML = `<div class="wrap page auth">
+    <h1>Wachtwoord vergeten</h1>
+    <p class="muted">Vul je e-mailadres in. Je krijgt een mail met een link om een nieuw wachtwoord te kiezen.</p>
+    <form id="forgot" class="stack">
+      <label>E-mailadres<input type="email" name="email" required autocomplete="email"></label>
+      <button class="btn primary">Stuur link</button>
+    </form>
+    <p class="auth-switch"><a href="#/inloggen">Terug naar inloggen</a></p>
+  </div>`;
+  $('#forgot').addEventListener('submit', async (e) => {
+    e.preventDefault();
+    try {
+      await api.resetPassword(new FormData(e.target).get('email').trim());
+      e.target.outerHTML = '<div class="panel ok"><p>Als er een account bij dit e-mailadres hoort, staat er nu een mail voor je klaar.</p></div>';
     } catch (err) { toast(err.message, 'err'); }
   });
 };
 
+views['nieuw-wachtwoord'] = async () => {
+  if (!api.user()) return noAccess('Deze link is verlopen');
+  app.innerHTML = `<div class="wrap page auth">
+    <h1>Nieuw wachtwoord</h1>
+    <form id="newpw" class="stack">
+      <label>Nieuw wachtwoord <span class="muted">(min. 8 tekens)</span><input type="password" name="password" required minlength="8" autocomplete="new-password"></label>
+      <label>Herhaal wachtwoord<input type="password" name="password2" required minlength="8" autocomplete="new-password"></label>
+      <button class="btn primary">Wachtwoord opslaan</button>
+    </form>
+  </div>`;
+  $('#newpw').addEventListener('submit', async (e) => {
+    e.preventDefault();
+    const fd = Object.fromEntries(new FormData(e.target));
+    if (fd.password !== fd.password2) { toast('De wachtwoorden zijn niet gelijk.', 'err'); return; }
+    try { await api.updatePassword(fd.password); toast('Wachtwoord opgeslagen.'); go('#/mijn'); }
+    catch (err) { toast(err.message, 'err'); }
+  });
+};
+
 views.verhuurder = async () => {
-  if (needLogin('#/verhuurder', 'verhuurder')) return;
+  if (!api.user()) { go('#/aanbieden'); return; }
   const u = api.user();
   if (u.isVerhuurder) {
     app.innerHTML = `<div class="wrap page narrow"><h1>Je bent verhuurder</h1><p>Je kunt panden plaatsen.</p><p><a class="btn primary" href="#/aanbieden">Pand aanbieden</a></p></div>`;
@@ -459,6 +557,23 @@ function fieldInput(f, cat, value) {
 const COL_FIELDS = ['surface_m2', 'plot_m2', 'rooms', 'build_year', 'energy_label'];
 
 views.aanbieden = async (params, id) => {
+  if (!api.user()) {
+    app.innerHTML = `<div class="wrap page prose">
+      <h1>Pand aanbieden</h1>
+      <p class="lead">Zet je panden op Huur in Hengelo, ook als ze nu verhuurd zijn. Geïnteresseerden melden zich alvast aan,
+      zodat je bij opzegging direct een lijst met kandidaten hebt.</p>
+      <div class="steps">
+        <div><span>1</span><h3>Maak een verhuurdersaccount</h3><p>Met je naam, e-mailadres, telefoonnummer en eventueel je bedrijfsgegevens.</p></div>
+        <div><span>2</span><h3>Plaats je pand</h3><p>Kies het type, vul het adres en de huurprijs in, en voeg kenmerken en foto's toe.</p></div>
+        <div><span>3</span><h3>Bouw je shortlist op</h3><p>Na een korte controle staat je pand online en kunnen mensen zich aanmelden.</p></div>
+      </div>
+      <p>Gratis, voor woningen, kantoren, bedrijfsruimte, winkels en opslag.</p>
+      ${authButtons(id ? `#/bewerk/${id}` : '#/aanbieden', 'verhuurder')}
+      <p class="fine">Heb je al een account als huurder? Log in; je kunt daarna met hetzelfde account verhuurder worden.</p>
+    </div>`;
+    bindAuthButtons();
+    return;
+  }
   if (needVerhuurder(location.hash)) return;
   const u = api.user();
   const p = id ? await api.getProperty(id)
@@ -689,7 +804,8 @@ views.shortlist = async (params, id) => {
 views.admin = async () => {
   if (needLogin('#/admin')) return;
   if (!api.user().isAdmin) return noAccess();
-  const [queue, reports, landlords] = await Promise.all([api.moderationQueue(), api.reports(), api.landlords()]);
+  const me = api.user();
+  const [queue, reports, users] = await Promise.all([api.moderationQueue(), api.reports(), api.users()]);
   app.innerHTML = `<div class="wrap page">
     <h1>Beheer</h1>
     <h2>Ter controle (${queue.length})</h2>
@@ -712,11 +828,25 @@ views.admin = async () => {
         <div class="muted">${datum(r.created_at)}</div><p class="pre">${esc(r.details || '')}</p></div>
         <div class="actions"><button class="btn small" data-handled="${r.id}">Afgehandeld</button></div>
       </div>`).join('')}</div>` : '<div class="empty">Geen open meldingen.</div>'}
-    <h2>Verhuurders (${landlords.length})</h2>
-    ${landlords.length ? `<table class="table"><thead><tr><th>Naam</th><th>Bedrijf</th><th>Telefoon</th><th>KvK</th></tr></thead>
-      <tbody>${landlords.map((l) => `<tr><td>${esc(l.display_name)}</td><td>${esc(l.company_name || '')}</td><td>${esc(l.phone || '')}</td><td>${esc(l.kvk || '')}</td></tr>`).join('')}</tbody></table>`
-      : '<div class="empty">Nog geen verhuurders.</div>'}
+    <h2>Gebruikers (${users.length})</h2>
+    <table class="table"><thead><tr><th>Naam</th><th>E-mail</th><th>Rol</th><th>Telefoon</th><th>Bedrijf / KvK</th><th>Beheerder</th></tr></thead>
+      <tbody>${users.map((x) => `<tr>
+        <td>${esc(x.display_name || '')}</td><td>${esc(x.email || '')}</td>
+        <td>${x.role === 'verhuurder' ? 'Verhuurder' : 'Huurder'}</td><td>${esc(x.phone || '')}</td>
+        <td>${esc([x.company_name, x.kvk].filter(Boolean).join(', '))}</td>
+        <td>${x.id === me.id ? '<span class="muted">Jij</span>'
+          : `<label class="switch"><input type="checkbox" data-admin="${x.id}" ${x.is_admin ? 'checked' : ''}> <span>${x.is_admin ? 'Ja' : 'Nee'}</span></label>`}</td>
+      </tr>`).join('')}</tbody></table>
+    <p class="fine">Alleen beheerders kunnen andere gebruikers beheerder maken. Gebruikers kunnen dat nooit zelf.</p>
   </div>`;
+  app.querySelectorAll('[data-admin]').forEach((c) => c.addEventListener('change', async () => {
+    const make = c.checked;
+    const who = users.find((x) => x.id === c.dataset.admin);
+    if (!confirm(make ? `${who.display_name || who.email} beheerder maken? Diegene kan dan panden goedkeuren en alle gebruikers zien.` : `Beheerrechten van ${who.display_name || who.email} intrekken?`)) { c.checked = !make; return; }
+    await api.setAdmin(c.dataset.admin, make);
+    toast(make ? 'Beheerder toegevoegd.' : 'Beheerrechten ingetrokken.');
+    render();
+  }));
   app.querySelectorAll('[data-ok]').forEach((b) => b.addEventListener('click', async () => { await api.moderate(b.dataset.ok, 'approved'); toast('Pand goedgekeurd.'); render(); }));
   app.querySelectorAll('[data-no]').forEach((b) => b.addEventListener('click', async () => {
     const note = prompt('Reden van afwijzing (de verhuurder ziet dit):'); if (note === null) return;
@@ -736,7 +866,7 @@ views['hoe-werkt-het'] = async () => {
       <div><span>3</span><h3>Huur opgezegd? Shortlist eerst</h3><p>De verhuurder zet het pand op <em>Binnenkort beschikbaar</em> en neemt direct contact op met de shortlist.</p></div>
     </div>
     <h2>Twee soorten accounts</h2>
-    <ul><li><strong>Huurder:</strong> alleen je e-mailadres nodig. Je kunt reageren op panden en je op shortlists zetten.</li>
+    <ul><li><strong>Huurder:</strong> je kunt reageren op panden en je op shortlists zetten.</li>
     <li><strong>Verhuurder:</strong> je vult ook je naam, telefoonnummer en eventueel bedrijfsgegevens in. Je kunt panden plaatsen en je shortlists bekijken. Reageren op andere panden kan ook.</li></ul>
     <p>Begonnen als huurder? Je kunt altijd verhuurder worden met hetzelfde account.</p>
     <h2>Voor verhuurders</h2>
@@ -755,8 +885,8 @@ views.privacy = async () => {
     <h1>Privacyverklaring</h1>
     <p class="fine">Concept, nog juridisch te controleren.</p>
     <h2>Welke gegevens</h2>
-    <ul><li>Huurders: e-mailadres, en optioneel naam en telefoonnummer.</li>
-    <li>Verhuurders: daarnaast naam, telefoonnummer en optioneel bedrijfsnaam en KvK-nummer.</li>
+    <ul><li>Iedereen: naam, e-mailadres, een versleuteld opgeslagen wachtwoord en optioneel een telefoonnummer.</li>
+    <li>Verhuurders: daarnaast verplicht een telefoonnummer, en optioneel bedrijfsnaam en KvK-nummer.</li>
     <li>Shortlist-aanmelding: naam, e-mail, optioneel telefoon en toelichting. Alleen zichtbaar voor de verhuurder van dat pand.</li>
     <li>Panden: de gegevens die de verhuurder invult, inclusief adres.</li></ul>
     <h2>Waar</h2><p>Gegevens worden opgeslagen bij Supabase in een datacenter in de EU (Frankfurt). De website zelf wordt gehost via GitHub Pages.</p>
@@ -804,7 +934,7 @@ function renderNav() {
   const u = api.user();
   let links = '<a href="#/">Aanbod</a>';
   if (!u) {
-    links += '<a href="#/hoe-werkt-het">Hoe werkt het</a><a href="#/aanbieden">Pand aanbieden</a><a href="#/inloggen" class="btn small primary">Inloggen</a>';
+    links += '<a href="#/hoe-werkt-het">Hoe werkt het</a><a href="#/aanbieden">Pand aanbieden</a><a href="#/inloggen" class="btn small">Inloggen</a><a href="#/registreren" class="btn small primary">Account maken</a>';
   } else {
     if (u.isVerhuurder) links += '<a href="#/mijn?tab=panden">Mijn panden</a>';
     links += '<a href="#/mijn?tab=shortlists">Mijn shortlists</a>';
@@ -821,7 +951,7 @@ function renderNav() {
 (async () => {
   api = await createBackend();
   api.onChange = () => { if (api.user() && location.hash.startsWith('#/inloggen')) afterLogin(); else render(); };
-  $('#demo-reset')?.addEventListener('click', () => { if (confirm('Demogegevens terugzetten?')) { api.reset(); render(); } });
+  $('#demo-reset')?.addEventListener('click', () => { if (confirm('Alle testaccounts en -panden in deze browser wissen?')) { api.reset(); render(); } });
   window.addEventListener('hashchange', render);
   render();
 })();

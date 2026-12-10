@@ -1,8 +1,8 @@
 // Datalaag: één interface, twee implementaties.
 //  - SupabaseBackend: met database (als config.js is ingevuld)
-//  - DemoBackend: zonder database; alles in de browser van de bezoeker, met voorbeeldpanden
-import { SUPABASE_URL, SUPABASE_ANON_KEY } from './config.js?v=202612101934';
-import { makeTitle } from './fields.js?v=202612101934';
+//  - DemoBackend: zonder database; alles in de browser van de bezoeker (om te testen)
+import { SUPABASE_URL, SUPABASE_ANON_KEY } from './config.js?v=202612101945';
+import { makeTitle } from './fields.js?v=202612101945';
 
 export const REPORT_REASONS = {
   klopt_niet: 'Informatie klopt niet',
@@ -21,6 +21,16 @@ export async function resizeImage(file, max = 1600, quality = 0.82) {
   canvas.height = Math.round(bitmap.height * scale);
   canvas.getContext('2d').drawImage(bitmap, 0, 0, canvas.width, canvas.height);
   return new Promise((res) => canvas.toBlob(res, 'image/jpeg', quality));
+}
+
+export function nlError(err) {
+  const m = String(err?.message || err || '');
+  if (/Invalid login credentials/i.test(m)) return new Error('E-mailadres of wachtwoord klopt niet.');
+  if (/already registered|already been registered/i.test(m)) return new Error('Er bestaat al een account met dit e-mailadres. Log in of vraag een nieuw wachtwoord aan.');
+  if (/Email not confirmed/i.test(m)) return new Error('Bevestig eerst je e-mailadres via de link in je mail.');
+  if (/Password should be at least/i.test(m)) return new Error('Het wachtwoord is te kort.');
+  if (/rate limit|too many/i.test(m)) return new Error('Te veel pogingen. Probeer het over een paar minuten opnieuw.');
+  return err instanceof Error ? err : new Error(m);
 }
 
 const toUser = (id, email, profile) => {
@@ -48,7 +58,11 @@ class SupabaseBackend {
     });
     const b = new SupabaseBackend(sb);
     await b._loadUser();
-    sb.auth.onAuthStateChange(async () => { await b._loadUser(); b.onChange?.(); });
+    sb.auth.onAuthStateChange(async (event) => {
+      await b._loadUser();
+      if (event === 'PASSWORD_RECOVERY') location.hash = '#/nieuw-wachtwoord';
+      b.onChange?.();
+    });
     if (location.search.includes('code=')) history.replaceState(null, '', location.pathname + location.hash);
     return b;
   }
@@ -62,12 +76,32 @@ class SupabaseBackend {
     }
   }
   user() { return this._user ? toUser(this._user.id, this._user.email, this._profile) : null; }
-  async signIn(email) {
-    const { error } = await this.sb.auth.signInWithOtp({
-      email, options: { emailRedirectTo: location.origin + location.pathname + '#/mijn' },
+  async signIn(email, password) {
+    const { error } = await this.sb.auth.signInWithPassword({ email, password });
+    if (error) throw nlError(error);
+    await this._loadUser();
+  }
+  // d: { email, password, name, phone, role, company, kvk }
+  async signUp(d) {
+    const { data, error } = await this.sb.auth.signUp({
+      email: d.email, password: d.password,
+      options: {
+        emailRedirectTo: location.origin + location.pathname + '#/mijn',
+        data: { display_name: d.name, phone: d.phone || null, role: d.role, company_name: d.company || null, kvk: d.kvk || null,
+          accepted_rules: d.role === 'verhuurder' },
+      },
     });
-    if (error) throw error;
-    return { sent: true };
+    if (error) throw nlError(error);
+    await this._loadUser();
+    return { needsConfirm: !data.session };
+  }
+  async resetPassword(email) {
+    const { error } = await this.sb.auth.resetPasswordForEmail(email, { redirectTo: location.origin + location.pathname + '#/nieuw-wachtwoord' });
+    if (error) throw nlError(error);
+  }
+  async updatePassword(password) {
+    const { error } = await this.sb.auth.updateUser({ password });
+    if (error) throw nlError(error);
   }
   async signOut() { await this.sb.auth.signOut(); }
   async updateProfile(d) {
@@ -195,74 +229,31 @@ class SupabaseBackend {
     return data;
   }
   async handleReport(id) { const { error } = await this.sb.from('reports').update({ handled: true }).eq('id', id); if (error) throw error; }
-  async landlords() {
-    const { data, error } = await this.sb.from('profiles').select('*').eq('role', 'verhuurder').order('created_at', { ascending: false });
+  async users() {
+    const { data, error } = await this.sb.from('profiles').select('*').order('created_at', { ascending: false });
     if (error) throw error;
     return data;
+  }
+  async setAdmin(id, isAdmin) {
+    const { error } = await this.sb.from('profiles').update({ is_admin: isAdmin }).eq('id', id);
+    if (error) throw error;
   }
 }
 
 // ───────────────────────────────────────────── Demo (zonder database)
-const KEY = 'hih-demo-v5';
+const KEY = 'hih-demo-v6';
 const uid = () => (crypto.randomUUID ? crypto.randomUUID() : String(Math.random()).slice(2));
 const now = () => new Date().toISOString();
 const plusMonths = (n) => { const d = new Date(); d.setMonth(d.getMonth() + n); return d.toISOString(); };
-const inDays = (n) => { const d = new Date(); d.setDate(d.getDate() + n); return d.toISOString().slice(0, 10); };
 
 function seed() {
-  const owner = 'demo-verhuurder';
-  // Fictieve adressen: dit zijn voorbeeldpanden, geen echte woningen.
-  const P = (o) => {
-    const p = {
-      id: uid(), owner_id: owner, city: 'Hengelo (Gld)', house_addition: null, photos: [], exterior_only: false,
-      moderation: 'approved', moderation_note: null, description: '', selection_criteria: null,
-      price_on_request: false, service_costs: null, vat_applicable: false, plot_m2: null, rooms: null,
-      build_year: null, energy_label: null, available_from: null, features: {},
-      created_at: now(), updated_at: now(), ...o,
-    };
-    p.title = makeTitle(p);
-    return p;
-  };
-  const props = [
-    P({ category: 'woning', subtype: 'twee_onder_een_kap', street: 'Voorbeeldstraat', house_number: '12', postcode: '7255 AA', status: 'verhuurd',
-      rent_price: 1450, service_costs: 25, surface_m2: 128, plot_m2: 310, rooms: 5, build_year: 1998, energy_label: 'B',
-      features: { bedrooms: 3, bathrooms: 1, floors: 3, interior: 'Kaal', outdoor: ['Tuin'], parking: ['Eigen oprit', 'Garage'], pets: 'In overleg', contract: 'Onbepaalde tijd' },
-      description: 'Ruime twee-onder-een-kapwoning met diepe achtertuin op het zuiden en een vrijstaande garage. Fietsafstand tot het dorpscentrum.' }),
-    P({ category: 'kantoor', subtype: 'deel_pand', street: 'Proefweg', house_number: '3', house_addition: 'A', postcode: '7255 AB', status: 'binnenkort',
-      available_from: inDays(75), rent_price: 725, service_costs: 90, vat_applicable: true, surface_m2: 65, rooms: 3, build_year: 1985, energy_label: 'C',
-      features: { floor: '1e verdieping', parking: ['Openbaar parkeren'], parking_spaces: 2, min_term: '1 jaar', amenities: ['Glasvezel', 'Pantry', 'Eigen sanitair', 'Eigen ingang'] },
-      description: 'Lichte kantoorruimte op de eerste verdieping met drie werkkamers en een pantry.' }),
-    P({ category: 'bedrijfsruimte', subtype: 'vrijstaand', street: 'Demoweg', house_number: '8', postcode: '7255 AC', status: 'verhuurd',
-      rent_price: null, price_on_request: true, vat_applicable: true, surface_m2: 420, plot_m2: 1200, build_year: 2006, energy_label: 'Onbekend',
-      features: { clear_height: 6.5, parking_spaces: 6, min_term: '5 jaar', amenities: ['Overheaddeur', 'Krachtstroom', 'Kantoorruimte', 'Sanitair'] } }),
-    P({ category: 'appartement', subtype: 'bovenwoning', street: 'Schetsplein', house_number: '1', house_addition: '-1', postcode: '7255 AD', status: 'beschikbaar',
-      available_from: inDays(14), rent_price: 995, service_costs: 40, surface_m2: 78, rooms: 3, build_year: 1960, energy_label: 'D',
-      features: { bedrooms: 2, bathrooms: 1, floor: '1e verdieping', interior: 'Gestoffeerd', outdoor: ['Balkon'], parking: ['Openbaar parkeren'], pets: 'Niet toegestaan', contract: 'Onbepaalde tijd' },
-      description: 'Appartement boven een winkel in het dorpscentrum, met balkon op het zuiden en een eigen berging.' }),
-    P({ category: 'opslag', subtype: 'schuur', street: 'Modelakker', house_number: '20', postcode: '7255 AE', status: 'verhuurd',
-      rent_price: 175, surface_m2: 60, features: { clear_height: 3.2, min_term: 'Per maand opzegbaar', amenities: ['Elektra', 'Verlichting'] },
-      description: 'Droge, afsluitbare schuur op een erf in het buitengebied. Geschikt voor caravan, boot of materiaalopslag.' }),
-    P({ category: 'winkel', subtype: 'zelfstandig', city: 'Zelhem', street: 'Testmarkt', house_number: '5', postcode: '7021 AA', status: 'verhuurd',
-      rent_price: 1250, vat_applicable: true, surface_m2: 110, build_year: 1972, energy_label: 'C',
-      features: { parking: ['Openbaar parkeren'], min_term: '5 jaar', amenities: ['Etalage', 'Opslagruimte', 'Sanitair'] } }),
-    P({ category: 'kamer', subtype: 'studio', city: 'Vorden', street: 'Oefenlaan', house_number: '4', house_addition: 'B', postcode: '7251 AA', status: 'verhuurd',
-      rent_price: 690, surface_m2: 32, features: { interior: 'Gemeubileerd', outdoor: ['Terras'], pets: 'Niet toegestaan', contract: 'Onbepaalde tijd', floor: 'Begane grond' },
-      description: 'Zelfstandige studio in een verbouwde boerderij, met eigen keuken, badkamer en terras.' }),
-  ];
-  const names = ['Sanne', 'Mark', 'Fatima', 'Joris', 'Eva', 'Tim', 'Lotte', 'Bas', 'Noor', 'Daan', 'Iris', 'Ruben'];
-  const counts = [9, 4, 2, 1, 6, 3, 11];
-  const interests = [];
-  props.forEach((p, i) => {
-    for (let k = 0; k < counts[i]; k++) {
-      const n = names[(i * 3 + k) % names.length];
-      interests.push({
-        id: uid(), property_id: p.id, user_id: `demo-huurder-${i}-${k}`, contact_name: `${n} (voorbeeld)`,
-        contact_email: `${n.toLowerCase()}@voorbeeld.nl`, contact_phone: '', message: 'Voorbeeldaanmelding.',
-        created_at: new Date(Date.now() - (counts[i] - k) * 6 * 864e5).toISOString(), expires_at: plusMonths(6),
-      });
-    }
-  });
-  return { users: {}, session: null, properties: props, interests, reports: [] };
+  return { users: {}, session: null, properties: [], interests: [], reports: [] };
+}
+
+// Wachtwoorden in de demo alleen gehasht bewaren (en alleen in je eigen browser)
+async function hash(pw) {
+  const buf = await crypto.subtle.digest('SHA-256', new TextEncoder().encode('hih-demo:' + pw));
+  return [...new Uint8Array(buf)].map((x) => x.toString(16).padStart(2, '0')).join('');
 }
 
 class DemoBackend {
@@ -279,16 +270,26 @@ class DemoBackend {
     const u = this.db.session && this.db.users[this.db.session];
     return u ? toUser(u.id, u.email, u) : null;
   }
-  // demoRole: 'huurder' | 'verhuurder' | 'admin' — alleen in de demo kies je zelf je rol
-  async signIn(email, demoRole = 'huurder') {
+  async signIn(email, password) {
     email = email.trim().toLowerCase();
-    let u = Object.values(this.db.users).find((x) => x.email === email);
-    if (!u) { u = { id: uid(), email, display_name: email.split('@')[0], phone: '', role: 'huurder', is_admin: false }; this.db.users[u.id] = u; }
-    if (demoRole === 'admin') u.is_admin = true;
-    if (demoRole === 'verhuurder' && u.role !== 'verhuurder') { u.role = 'verhuurder'; u.phone = u.phone || '06-00000000'; }
+    const u = Object.values(this.db.users).find((x) => x.email === email);
+    if (!u || u.pw !== await hash(password)) throw new Error('E-mailadres of wachtwoord klopt niet.');
     this.db.session = u.id; this._save();
-    return { sent: false };
   }
+  async signUp(d) {
+    const email = d.email.trim().toLowerCase();
+    if (Object.values(this.db.users).some((x) => x.email === email)) throw nlError('User already registered');
+    const first = Object.keys(this.db.users).length === 0; // in de demo is het eerste account beheerder
+    const u = {
+      id: uid(), email, pw: await hash(d.password), display_name: d.name, phone: d.phone || '',
+      role: d.role === 'verhuurder' ? 'verhuurder' : 'huurder', company_name: d.company || '', kvk: d.kvk || '',
+      accepted_rules_at: d.role === 'verhuurder' ? now() : null, is_admin: first, created_at: now(),
+    };
+    this.db.users[u.id] = u; this.db.session = u.id; this._save();
+    return { needsConfirm: false };
+  }
+  async resetPassword() { throw new Error('Wachtwoord opnieuw instellen werkt pas als de database gekoppeld is.'); }
+  async updatePassword(password) { this.db.users[this.db.session].pw = await hash(password); this._save(); }
   async signOut() { this.db.session = null; this._save(); }
   async updateProfile(d) {
     const u = this.db.users[this.db.session];
@@ -375,7 +376,11 @@ class DemoBackend {
     return this.db.reports.filter((r) => !r.handled).map((r) => ({ ...r, property: this.db.properties.find((p) => p.id === r.property_id) }));
   }
   async handleReport(id) { this.db.reports.find((r) => r.id === id).handled = true; this._save(); }
-  async landlords() { return Object.values(this.db.users).filter((u) => u.role === 'verhuurder'); }
+  async users() {
+    return Object.values(this.db.users).map(({ pw, ...u }) => ({ ...u, display_name: u.display_name, created_at: u.created_at || now() }))
+      .sort((a, b) => b.created_at.localeCompare(a.created_at));
+  }
+  async setAdmin(id, isAdmin) { this.db.users[id].is_admin = isAdmin; this._save(); }
 }
 
 export async function createBackend() {

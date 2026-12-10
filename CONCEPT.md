@@ -41,10 +41,12 @@ Eén login per persoon (e-mailadres), met een rol:
   Kan panden plaatsen en de shortlists van zijn eigen panden zien. Kan ook zelf reageren op andere panden.
 - **Beheerder:** alles, plus moderatie en een overzicht van verhuurders. Alleen in de database toe te kennen.
 
-Bij registratie kies je "Ik zoek een pand" of "Ik verhuur panden". Een huurder kan later met hetzelfde account verhuurder worden;
+Er zijn twee knoppen: **Inloggen** (e-mail en wachtwoord) en **Account maken**. Bij account maken vul je naam, e-mail,
+wachtwoord en telefoon in, en kies je "Ik zoek een pand" of "Ik verhuur panden"; verhuurders vullen ook bedrijfsgegevens in
+en gaan akkoord met de huisregels. Beheerder kun je niet zelf worden: een bestaande beheerder wijst je aan via Beheer → Gebruikers. Een huurder kan later met hetzelfde account verhuurder worden;
 zijn shortlists blijven bestaan. De database dwingt dit af: alleen verhuurders kunnen panden en foto's opslaan,
 niemand kan zichzelf beheerder maken, en een verhuurder kan pas verhuurder zijn als naam, telefoon en akkoord ingevuld zijn.
-Inloggen gaat met een **inloglink per e-mail** (geen wachtwoorden om te beheren of te lekken).
+Wachtwoorden worden door Supabase versleuteld opgeslagen; er is een 'wachtwoord vergeten'-functie per e-mail.
 
 ## Pandgegevens
 - **Titel** wordt automatisch gemaakt uit type en adres, bv. "Twee-onder-een-kapwoning, Dorpsstraat 12".
