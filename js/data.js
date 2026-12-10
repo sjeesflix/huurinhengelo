@@ -1,24 +1,9 @@
 // Datalaag: één interface, twee implementaties.
-//  - SupabaseBackend: echte database (als config.js is ingevuld)
-//  - DemoBackend: alles in localStorage van de bezoeker, met voorbeeldpanden
+//  - SupabaseBackend: met database (als config.js is ingevuld)
+//  - DemoBackend: zonder database; alles in de browser van de bezoeker, met voorbeeldpanden
 import { SUPABASE_URL, SUPABASE_ANON_KEY } from './config.js';
+import { makeTitle } from './fields.js';
 
-export const CATEGORIES = {
-  woning: 'Woning',
-  appartement: 'Appartement',
-  kamer: 'Kamer / studio',
-  kantoor: 'Kantoorruimte',
-  bedrijfsruimte: 'Bedrijfsruimte / hal',
-  winkel: 'Winkelruimte',
-  opslag: 'Opslag / garagebox',
-  overig: 'Overig',
-};
-export const HOUSING = ['woning', 'appartement', 'kamer'];
-export const STATUSES = {
-  beschikbaar: 'Beschikbaar',
-  binnenkort: 'Binnenkort beschikbaar',
-  verhuurd: 'Verhuurd',
-};
 export const REPORT_REASONS = {
   klopt_niet: 'Informatie klopt niet',
   oplichting: 'Vermoeden van oplichting',
@@ -38,14 +23,24 @@ export async function resizeImage(file, max = 1600, quality = 0.82) {
   return new Promise((res) => canvas.toBlob(res, 'image/jpeg', quality));
 }
 
+const toUser = (id, email, profile) => {
+  const isAdmin = !!profile?.is_admin;
+  const role = profile?.role || 'huurder';
+  return {
+    id, email,
+    name: profile?.display_name || '',
+    phone: profile?.phone || '',
+    company: profile?.company_name || '',
+    kvk: profile?.kvk || '',
+    role,
+    isAdmin,
+    isVerhuurder: role === 'verhuurder' || isAdmin,
+  };
+};
+
 // ───────────────────────────────────────────── Supabase
 class SupabaseBackend {
-  constructor(client) {
-    this.sb = client;
-    this.mode = 'live';
-    this._user = null;
-    this._profile = null;
-  }
+  constructor(client) { this.sb = client; this.mode = 'live'; this._user = null; this._profile = null; }
   static async create() {
     const { createClient } = await import('https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2/+esm');
     const sb = createClient(SUPABASE_URL, SUPABASE_ANON_KEY, {
@@ -54,7 +49,6 @@ class SupabaseBackend {
     const b = new SupabaseBackend(sb);
     await b._loadUser();
     sb.auth.onAuthStateChange(async () => { await b._loadUser(); b.onChange?.(); });
-    // ?code=... na inloglink opruimen
     if (location.search.includes('code=')) history.replaceState(null, '', location.pathname + location.hash);
     return b;
   }
@@ -67,27 +61,28 @@ class SupabaseBackend {
       this._profile = p;
     }
   }
-  user() {
-    if (!this._user) return null;
-    return {
-      id: this._user.id,
-      email: this._user.email,
-      name: this._profile?.display_name || this._user.email,
-      phone: this._profile?.phone || '',
-      isAdmin: !!this._profile?.is_admin,
-    };
-  }
+  user() { return this._user ? toUser(this._user.id, this._user.email, this._profile) : null; }
   async signIn(email) {
     const { error } = await this.sb.auth.signInWithOtp({
-      email,
-      options: { emailRedirectTo: location.origin + location.pathname + '#/mijn' },
+      email, options: { emailRedirectTo: location.origin + location.pathname + '#/mijn' },
     });
     if (error) throw error;
     return { sent: true };
   }
   async signOut() { await this.sb.auth.signOut(); }
-  async updateProfile({ name, phone }) {
-    const { error } = await this.sb.from('profiles').update({ display_name: name, phone }).eq('id', this._user.id);
+  async updateProfile(d) {
+    const row = { display_name: d.name, phone: d.phone || null };
+    if (d.company !== undefined) row.company_name = d.company || null;
+    if (d.kvk !== undefined) row.kvk = d.kvk || null;
+    const { error } = await this.sb.from('profiles').update(row).eq('id', this._user.id);
+    if (error) throw error;
+    await this._loadUser();
+  }
+  async becomeVerhuurder(d) {
+    const { error } = await this.sb.from('profiles').update({
+      display_name: d.name, phone: d.phone, company_name: d.company || null, kvk: d.kvk || null,
+      role: 'verhuurder', accepted_rules_at: new Date().toISOString(),
+    }).eq('id', this._user.id);
     if (error) throw error;
     await this._loadUser();
   }
@@ -97,9 +92,8 @@ class SupabaseBackend {
     if (f.category) q = q.eq('category', f.category);
     if (f.categories) q = q.in('category', f.categories);
     if (f.status) q = q.eq('status', f.status);
-    if (f.city) q = q.ilike('city', f.city);
     if (f.maxPrice) q = q.lte('rent_price', f.maxPrice);
-    if (f.q) q = q.or(`title.ilike.%${f.q}%,description.ilike.%${f.q}%,city.ilike.%${f.q}%,street.ilike.%${f.q}%`);
+    if (f.q) q = q.or(['title', 'description', 'city', 'street', 'postcode'].map((c) => `${c}.ilike.%${f.q}%`).join(','));
     q = q.order('status', { ascending: true }).order('updated_at', { ascending: false });
     const { data, error } = await q;
     if (error) throw error;
@@ -114,8 +108,7 @@ class SupabaseBackend {
   async getProperty(id) {
     const { data, error } = await this.sb.from('properties').select('*').eq('id', id).maybeSingle();
     if (error) throw error;
-    if (!data) return null;
-    return (await this._withCounts([data]))[0];
+    return data ? (await this._withCounts([data]))[0] : null;
   }
   async myProperties() {
     const { data, error } = await this.sb.from('properties').select('*').eq('owner_id', this._user.id)
@@ -132,9 +125,8 @@ class SupabaseBackend {
       if (error) throw error;
       photos.push(this.sb.storage.from('photos').getPublicUrl(path).data.publicUrl);
     }
-    const row = { ...p, photos };
-    delete row.interest_count; delete row.moderation; delete row.moderation_note;
-    delete row.created_at; delete row.updated_at;
+    const row = { ...p, photos, title: makeTitle(p) };
+    ['interest_count', 'moderation', 'moderation_note', 'created_at', 'updated_at'].forEach((k) => delete row[k]);
     if (row.id) {
       const { data, error } = await this.sb.from('properties').update(row).eq('id', row.id).select().single();
       if (error) throw error;
@@ -168,14 +160,8 @@ class SupabaseBackend {
     });
     if (error) throw error;
   }
-  async removeInterest(id) {
-    const { error } = await this.sb.from('interests').delete().eq('id', id);
-    if (error) throw error;
-  }
-  async renewInterest(id) {
-    const { error } = await this.sb.rpc('renew_interest', { interest_id: id });
-    if (error) throw error;
-  }
+  async removeInterest(id) { const { error } = await this.sb.from('interests').delete().eq('id', id); if (error) throw error; }
+  async renewInterest(id) { const { error } = await this.sb.rpc('renew_interest', { interest_id: id }); if (error) throw error; }
   async myInterests() {
     const { data, error } = await this.sb.from('interests').select('*, property:properties(*)')
       .eq('user_id', this._user.id).order('created_at', { ascending: false });
@@ -194,8 +180,7 @@ class SupabaseBackend {
     if (error) throw error;
   }
   async moderationQueue() {
-    const { data, error } = await this.sb.from('properties').select('*').eq('moderation', 'pending')
-      .order('updated_at', { ascending: true });
+    const { data, error } = await this.sb.from('properties').select('*').eq('moderation', 'pending').order('updated_at');
     if (error) throw error;
     return data;
   }
@@ -209,14 +194,16 @@ class SupabaseBackend {
     if (error) throw error;
     return data;
   }
-  async handleReport(id) {
-    const { error } = await this.sb.from('reports').update({ handled: true }).eq('id', id);
+  async handleReport(id) { const { error } = await this.sb.from('reports').update({ handled: true }).eq('id', id); if (error) throw error; }
+  async landlords() {
+    const { data, error } = await this.sb.from('profiles').select('*').eq('role', 'verhuurder').order('created_at', { ascending: false });
     if (error) throw error;
+    return data;
   }
 }
 
-// ───────────────────────────────────────────── Demo (localStorage)
-const KEY = 'hih-demo-v4';
+// ───────────────────────────────────────────── Demo (zonder database)
+const KEY = 'hih-demo-v5';
 const uid = () => (crypto.randomUUID ? crypto.randomUUID() : String(Math.random()).slice(2));
 const now = () => new Date().toISOString();
 const plusMonths = (n) => { const d = new Date(); d.setMonth(d.getMonth() + n); return d.toISOString(); };
@@ -224,36 +211,43 @@ const inDays = (n) => { const d = new Date(); d.setDate(d.getDate() + n); return
 
 function seed() {
   const owner = 'demo-verhuurder';
-  const P = (o) => ({
-    id: uid(), owner_id: owner, city: 'Hengelo (Gld)', postcode: '', street: '', show_address: true,
-    photos: [], moderation: 'approved', moderation_note: null, price_note: '', selection_criteria: '',
-    rooms: null, available_from: null, created_at: now(), updated_at: now(), ...o,
-  });
+  // Fictieve adressen: dit zijn voorbeeldpanden, geen echte woningen.
+  const P = (o) => {
+    const p = {
+      id: uid(), owner_id: owner, city: 'Hengelo (Gld)', house_addition: null, photos: [], exterior_only: false,
+      moderation: 'approved', moderation_note: null, description: '', selection_criteria: null,
+      price_on_request: false, service_costs: null, vat_applicable: false, plot_m2: null, rooms: null,
+      build_year: null, energy_label: null, available_from: null, features: {},
+      created_at: now(), updated_at: now(), ...o,
+    };
+    p.title = makeTitle(p);
+    return p;
+  };
   const props = [
-    P({ title: 'Vrijstaande woning met grote tuin', category: 'woning', street: 'Rand van het dorp', status: 'verhuurd',
-      rent_price: 1495, price_note: 'excl. servicekosten', surface_m2: 132, rooms: 5,
-      description: 'Vrijstaande woning met vrij uitzicht over de weilanden, drie slaapkamers, inpandige garage en een tuin rondom. Fietsafstand tot het centrum.',
-      selection_criteria: 'Bruto huishoudinkomen minimaal 3× de kale huur. Bij gelijke geschiktheid gaat de eerste aanmelding op de shortlist voor.' }),
-    P({ title: 'Kantoorruimte 65 m² aan de Spalstraat', category: 'kantoor', street: 'Centrum', status: 'binnenkort',
-      available_from: inDays(75), rent_price: 725, price_note: 'excl. btw en servicekosten', surface_m2: 65, rooms: 3,
-      description: 'Lichte kantoorruimte op de eerste verdieping met drie werkkamers en een pantry. Glasvezel aanwezig, parkeren op het plein.' }),
-    P({ title: 'Bedrijfshal 420 m² met overheaddeur', category: 'bedrijfsruimte', street: 'Bedrijventerrein', status: 'verhuurd',
-      rent_price: null, price_note: 'Prijs op aanvraag', surface_m2: 420,
-      description: 'Bedrijfshal met overheaddeur (4×4,5 m), krachtstroom, kantoorunit van 40 m² en eigen parkeerplaatsen. Snel op de N316.' }),
-    P({ title: 'Appartement boven winkel, 2 slaapkamers', category: 'appartement', street: 'Centrum', status: 'beschikbaar',
-      available_from: inDays(14), rent_price: 995, price_note: 'incl. servicekosten', surface_m2: 78, rooms: 3,
-      description: 'Ruim appartement boven een winkel in het dorpscentrum, met balkon op het zuiden en een eigen berging.',
-      selection_criteria: 'Bruto inkomen minimaal 3× de kale huur. Bij gelijke geschiktheid volgorde van aanmelding.' }),
-    P({ title: 'Schuur als opslag, 60 m²', category: 'opslag', street: 'Buitengebied', status: 'verhuurd',
-      rent_price: 175, surface_m2: 60,
-      description: 'Droge, afsluitbare schuur op een erf in het buitengebied. Geschikt voor caravan, boot of materiaalopslag. Elektra aanwezig.' }),
-    P({ title: 'Winkelruimte met etalage', category: 'winkel', city: 'Zelhem', street: 'Centrum', status: 'verhuurd',
-      rent_price: 1250, price_note: 'excl. btw', surface_m2: 110,
-      description: 'Winkelruimte met grote etalage en opslagruimte achter. Bestemming detailhandel en dienstverlening.' }),
-    P({ title: 'Studio in verbouwde boerderij', category: 'kamer', city: 'Vorden', street: 'Buitengebied', status: 'verhuurd',
-      rent_price: 690, price_note: 'incl. gas, water, licht', surface_m2: 32, rooms: 1,
-      description: 'Zelfstandige studio in een verbouwde boerderij, met eigen keuken, badkamer en terras.',
-      selection_criteria: 'Eén persoon, bruto inkomen minimaal 2,5× de huur. Volgorde van aanmelding bij gelijke geschiktheid.' }),
+    P({ category: 'woning', subtype: 'twee_onder_een_kap', street: 'Voorbeeldstraat', house_number: '12', postcode: '7255 AA', status: 'verhuurd',
+      rent_price: 1450, service_costs: 25, surface_m2: 128, plot_m2: 310, rooms: 5, build_year: 1998, energy_label: 'B',
+      features: { bedrooms: 3, bathrooms: 1, floors: 3, interior: 'Kaal', outdoor: ['Tuin'], parking: ['Eigen oprit', 'Garage'], pets: 'In overleg', contract: 'Onbepaalde tijd' },
+      description: 'Ruime twee-onder-een-kapwoning met diepe achtertuin op het zuiden en een vrijstaande garage. Fietsafstand tot het dorpscentrum.' }),
+    P({ category: 'kantoor', subtype: 'deel_pand', street: 'Proefweg', house_number: '3', house_addition: 'A', postcode: '7255 AB', status: 'binnenkort',
+      available_from: inDays(75), rent_price: 725, service_costs: 90, vat_applicable: true, surface_m2: 65, rooms: 3, build_year: 1985, energy_label: 'C',
+      features: { floor: '1e verdieping', parking: ['Openbaar parkeren'], parking_spaces: 2, min_term: '1 jaar', amenities: ['Glasvezel', 'Pantry', 'Eigen sanitair', 'Eigen ingang'] },
+      description: 'Lichte kantoorruimte op de eerste verdieping met drie werkkamers en een pantry.' }),
+    P({ category: 'bedrijfsruimte', subtype: 'vrijstaand', street: 'Demoweg', house_number: '8', postcode: '7255 AC', status: 'verhuurd',
+      rent_price: null, price_on_request: true, vat_applicable: true, surface_m2: 420, plot_m2: 1200, build_year: 2006, energy_label: 'Onbekend',
+      features: { clear_height: 6.5, parking_spaces: 6, min_term: '5 jaar', amenities: ['Overheaddeur', 'Krachtstroom', 'Kantoorruimte', 'Sanitair'] } }),
+    P({ category: 'appartement', subtype: 'bovenwoning', street: 'Schetsplein', house_number: '1', house_addition: '-1', postcode: '7255 AD', status: 'beschikbaar',
+      available_from: inDays(14), rent_price: 995, service_costs: 40, surface_m2: 78, rooms: 3, build_year: 1960, energy_label: 'D',
+      features: { bedrooms: 2, bathrooms: 1, floor: '1e verdieping', interior: 'Gestoffeerd', outdoor: ['Balkon'], parking: ['Openbaar parkeren'], pets: 'Niet toegestaan', contract: 'Onbepaalde tijd' },
+      description: 'Appartement boven een winkel in het dorpscentrum, met balkon op het zuiden en een eigen berging.' }),
+    P({ category: 'opslag', subtype: 'schuur', street: 'Modelakker', house_number: '20', postcode: '7255 AE', status: 'verhuurd',
+      rent_price: 175, surface_m2: 60, features: { clear_height: 3.2, min_term: 'Per maand opzegbaar', amenities: ['Elektra', 'Verlichting'] },
+      description: 'Droge, afsluitbare schuur op een erf in het buitengebied. Geschikt voor caravan, boot of materiaalopslag.' }),
+    P({ category: 'winkel', subtype: 'zelfstandig', city: 'Zelhem', street: 'Testmarkt', house_number: '5', postcode: '7021 AA', status: 'verhuurd',
+      rent_price: 1250, vat_applicable: true, surface_m2: 110, build_year: 1972, energy_label: 'C',
+      features: { parking: ['Openbaar parkeren'], min_term: '5 jaar', amenities: ['Etalage', 'Opslagruimte', 'Sanitair'] } }),
+    P({ category: 'kamer', subtype: 'studio', city: 'Vorden', street: 'Oefenlaan', house_number: '4', house_addition: 'B', postcode: '7251 AA', status: 'verhuurd',
+      rent_price: 690, surface_m2: 32, features: { interior: 'Gemeubileerd', outdoor: ['Terras'], pets: 'Niet toegestaan', contract: 'Onbepaalde tijd', floor: 'Begane grond' },
+      description: 'Zelfstandige studio in een verbouwde boerderij, met eigen keuken, badkamer en terras.' }),
   ];
   const names = ['Sanne', 'Mark', 'Fatima', 'Joris', 'Eva', 'Tim', 'Lotte', 'Bas', 'Noor', 'Daan', 'Iris', 'Ruben'];
   const counts = [9, 4, 2, 1, 6, 3, 11];
@@ -279,26 +273,36 @@ class DemoBackend {
   }
   _save() { try { localStorage.setItem(KEY, JSON.stringify(this.db)); } catch (e) { console.warn('Demo-opslag vol', e); } }
   reset() { this.db = seed(); this._save(); }
-  _count(id) {
-    const t = now();
-    return this.db.interests.filter((i) => i.property_id === id && i.expires_at > t).length;
-  }
+  _count(id) { const t = now(); return this.db.interests.filter((i) => i.property_id === id && i.expires_at > t).length; }
   _c(p) { return p && { ...p, interest_count: this._count(p.id) }; }
   user() {
-    const s = this.db.session;
-    if (!s) return null;
-    const u = this.db.users[s];
-    return u && { ...u, isAdmin: true }; // in de demo ben je ook beheerder, om moderatie te kunnen proberen
+    const u = this.db.session && this.db.users[this.db.session];
+    return u ? toUser(u.id, u.email, u) : null;
   }
-  async signIn(email) {
+  // demoRole: 'huurder' | 'verhuurder' | 'admin' — alleen in de demo kies je zelf je rol
+  async signIn(email, demoRole = 'huurder') {
     email = email.trim().toLowerCase();
     let u = Object.values(this.db.users).find((x) => x.email === email);
-    if (!u) { u = { id: uid(), email, name: email.split('@')[0], phone: '' }; this.db.users[u.id] = u; }
+    if (!u) { u = { id: uid(), email, display_name: email.split('@')[0], phone: '', role: 'huurder', is_admin: false }; this.db.users[u.id] = u; }
+    if (demoRole === 'admin') u.is_admin = true;
+    if (demoRole === 'verhuurder' && u.role !== 'verhuurder') { u.role = 'verhuurder'; u.phone = u.phone || '06-00000000'; }
     this.db.session = u.id; this._save();
     return { sent: false };
   }
   async signOut() { this.db.session = null; this._save(); }
-  async updateProfile({ name, phone }) { Object.assign(this.db.users[this.db.session], { name, phone }); this._save(); }
+  async updateProfile(d) {
+    const u = this.db.users[this.db.session];
+    Object.assign(u, { display_name: d.name, phone: d.phone });
+    if (d.company !== undefined) u.company_name = d.company;
+    if (d.kvk !== undefined) u.kvk = d.kvk;
+    this._save();
+  }
+  async becomeVerhuurder(d) {
+    Object.assign(this.db.users[this.db.session], {
+      display_name: d.name, phone: d.phone, company_name: d.company, kvk: d.kvk, role: 'verhuurder', accepted_rules_at: now(),
+    });
+    this._save();
+  }
 
   async listProperties(f = {}) {
     const order = { beschikbaar: 0, binnenkort: 1, verhuurd: 2 };
@@ -308,9 +312,8 @@ class DemoBackend {
       .filter((p) => !f.category || p.category === f.category)
       .filter((p) => !f.categories || f.categories.includes(p.category))
       .filter((p) => !f.status || p.status === f.status)
-      .filter((p) => !f.city || p.city.toLowerCase() === f.city.toLowerCase())
       .filter((p) => !f.maxPrice || (p.rent_price != null && p.rent_price <= f.maxPrice))
-      .filter((p) => !q || (p.title + ' ' + p.description + ' ' + p.city + ' ' + (p.street || '')).toLowerCase().includes(q))
+      .filter((p) => !q || [p.title, p.description, p.city, p.street, p.postcode].join(' ').toLowerCase().includes(q))
       .sort((a, b) => order[a.status] - order[b.status] || b.updated_at.localeCompare(a.updated_at))
       .map((p) => this._c(p));
   }
@@ -320,27 +323,25 @@ class DemoBackend {
     if (!p || (p.moderation !== 'approved' && p.owner_id !== u?.id && !u?.isAdmin)) return null;
     return this._c(p);
   }
-  async myProperties() {
-    const u = this.user();
-    return this.db.properties.filter((p) => p.owner_id === u.id).map((p) => this._c(p));
-  }
+  async myProperties() { const u = this.user(); return this.db.properties.filter((p) => p.owner_id === u.id).map((p) => this._c(p)); }
   async saveProperty(p, newFiles = []) {
+    const u = this.user();
+    if (!u?.isVerhuurder) throw new Error('Alleen verhuurders kunnen panden plaatsen.');
     const photos = [...(p.photos || [])];
     for (const f of newFiles) {
       const blob = await resizeImage(f, 900, 0.7);
       photos.push(await new Promise((r) => { const fr = new FileReader(); fr.onload = () => r(fr.result); fr.readAsDataURL(blob); }));
     }
-    const u = this.user();
+    const title = makeTitle(p);
     if (p.id) {
       const old = this.db.properties.find((x) => x.id === p.id);
-      const contentChanged = ['title', 'description', 'selection_criteria', 'category'].some((k) => (old[k] || '') !== (p[k] || ''))
+      const changed = ['description', 'category', 'subtype', 'street', 'house_number'].some((k) => (old[k] || '') !== (p[k] || ''))
         || JSON.stringify(old.photos) !== JSON.stringify(photos);
-      Object.assign(old, { ...p, photos, owner_id: old.owner_id, updated_at: now(),
-        moderation: contentChanged ? 'pending' : old.moderation });
+      Object.assign(old, { ...p, photos, title, owner_id: old.owner_id, updated_at: now(), moderation: changed && !u.isAdmin ? 'pending' : old.moderation });
       delete old.interest_count;
       this._save(); return old;
     }
-    const row = { ...p, photos, id: uid(), owner_id: u.id, moderation: 'pending', created_at: now(), updated_at: now() };
+    const row = { ...p, photos, title, id: uid(), owner_id: u.id, moderation: u.isAdmin ? 'approved' : 'pending', created_at: now(), updated_at: now() };
     this.db.properties.push(row); this._save(); return row;
   }
   async setStatus(id, status, available_from = null) {
@@ -366,21 +367,15 @@ class DemoBackend {
     return this.db.interests.filter((i) => i.user_id === u.id)
       .map((i) => ({ ...i, property: this.db.properties.find((p) => p.id === i.property_id) }));
   }
-  async shortlist(pid) {
-    return this.db.interests.filter((i) => i.property_id === pid).sort((a, b) => a.created_at.localeCompare(b.created_at));
-  }
-  async report(pid, reason, details) {
-    this.db.reports.push({ id: uid(), property_id: pid, reason, details, handled: false, created_at: now() }); this._save();
-  }
+  async shortlist(pid) { return this.db.interests.filter((i) => i.property_id === pid).sort((a, b) => a.created_at.localeCompare(b.created_at)); }
+  async report(pid, reason, details) { this.db.reports.push({ id: uid(), property_id: pid, reason, details, handled: false, created_at: now() }); this._save(); }
   async moderationQueue() { return this.db.properties.filter((p) => p.moderation === 'pending'); }
-  async moderate(id, moderation, note = null) {
-    Object.assign(this.db.properties.find((p) => p.id === id), { moderation, moderation_note: note }); this._save();
-  }
+  async moderate(id, moderation, note = null) { Object.assign(this.db.properties.find((p) => p.id === id), { moderation, moderation_note: note }); this._save(); }
   async reports() {
-    return this.db.reports.filter((r) => !r.handled)
-      .map((r) => ({ ...r, property: this.db.properties.find((p) => p.id === r.property_id) }));
+    return this.db.reports.filter((r) => !r.handled).map((r) => ({ ...r, property: this.db.properties.find((p) => p.id === r.property_id) }));
   }
   async handleReport(id) { this.db.reports.find((r) => r.id === id).handled = true; this._save(); }
+  async landlords() { return Object.values(this.db.users).filter((u) => u.role === 'verhuurder'); }
 }
 
 export async function createBackend() {

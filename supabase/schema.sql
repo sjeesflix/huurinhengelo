@@ -1,19 +1,29 @@
 -- Huur in Hengelo — databaseschema voor Supabase (Postgres)
 -- Uitvoeren in: Supabase dashboard → SQL Editor → New query → plakken → Run.
--- Veilig om opnieuw te draaien voor tabellen/functies (create or replace / if not exists).
+-- Bedoeld voor een nieuw, leeg project.
 
 -- ─────────────────────────────────────────────────────────────
--- Profielen
+-- Profielen en rollen
+--   role = 'huurder'    : reageren en op shortlists staan
+--   role = 'verhuurder' : daarnaast panden plaatsen (vereist naam, telefoon, akkoord huisregels)
+--   is_admin = true     : beheerder (moderatie). Alleen via SQL te zetten.
 -- ─────────────────────────────────────────────────────────────
 create table if not exists public.profiles (
-  id           uuid primary key references auth.users(id) on delete cascade,
-  display_name text,
-  phone        text,
-  is_admin     boolean not null default false,
-  created_at   timestamptz not null default now()
+  id                uuid primary key references auth.users(id) on delete cascade,
+  display_name      text,
+  phone             text,
+  role              text not null default 'huurder' check (role in ('huurder','verhuurder')),
+  company_name      text,
+  kvk               text check (kvk is null or kvk ~ '^[0-9]{8}$'),
+  accepted_rules_at timestamptz,
+  is_admin          boolean not null default false,
+  created_at        timestamptz not null default now(),
+  constraint verhuurder_complete check (
+    role <> 'verhuurder'
+    or (char_length(coalesce(display_name,'')) >= 2 and char_length(coalesce(phone,'')) >= 6 and accepted_rules_at is not null)
+  )
 );
 
--- Automatisch een profiel aanmaken bij registratie
 create or replace function public.handle_new_user()
 returns trigger language plpgsql security definer set search_path = public as $$
 begin
@@ -33,60 +43,87 @@ returns boolean language sql stable security definer set search_path = public as
   select coalesce((select is_admin from public.profiles where id = auth.uid()), false);
 $$;
 
+create or replace function public.is_verhuurder()
+returns boolean language sql stable security definer set search_path = public as $$
+  select coalesce((select role = 'verhuurder' or is_admin from public.profiles where id = auth.uid()), false);
+$$;
+
+-- Gebruikers mogen hun eigen profiel wijzigen, maar nooit zichzelf beheerder maken
+-- en niet terug van verhuurder naar huurder (dan zouden hun panden zonder eigenaar-rol staan).
+create or replace function public.profiles_guard()
+returns trigger language plpgsql security definer set search_path = public as $$
+begin
+  -- auth.uid() is leeg in de SQL Editor van Supabase: daar mag alles (zo maak je jezelf beheerder)
+  if auth.uid() is not null and not public.is_admin() then
+    new.is_admin := old.is_admin;
+    if old.role = 'verhuurder' then new.role := 'verhuurder'; end if;
+  end if;
+  return new;
+end $$;
+
+drop trigger if exists profiles_guard on public.profiles;
+create trigger profiles_guard before update on public.profiles
+  for each row execute function public.profiles_guard();
+
 -- ─────────────────────────────────────────────────────────────
 -- Panden
 -- ─────────────────────────────────────────────────────────────
 create table if not exists public.properties (
   id                  uuid primary key default gen_random_uuid(),
   owner_id            uuid not null references auth.users(id) on delete cascade,
-  title               text not null check (char_length(title) between 5 and 120),
+  title               text not null check (char_length(title) between 3 and 200),   -- automatisch: type + adres
   category            text not null check (category in
                         ('woning','appartement','kamer','kantoor','bedrijfsruimte','winkel','opslag','overig')),
-  city                text not null default 'Hengelo',
-  postcode            text,
-  street              text,
-  show_address        boolean not null default true,
-  description         text not null check (char_length(description) <= 5000),
-  selection_criteria  text check (char_length(selection_criteria) <= 2000),
-  rent_price          numeric(10,2) check (rent_price is null or rent_price >= 0),
-  price_note          text,                          -- bv. 'excl. servicekosten', 'excl. btw'
-  surface_m2          integer check (surface_m2 is null or surface_m2 > 0),
-  rooms               integer check (rooms is null or rooms >= 0),
-  status              text not null default 'verhuurd'
-                        check (status in ('beschikbaar','binnenkort','verhuurd')),
+  subtype             text not null,                                                  -- bv. twee_onder_een_kap
+  status              text not null default 'verhuurd' check (status in ('beschikbaar','binnenkort','verhuurd')),
   available_from      date,
+  -- adres (verplicht)
+  street              text not null check (char_length(street) >= 2),
+  house_number        text not null check (house_number ~ '^[0-9]{1,5}$'),
+  house_addition      text,
+  postcode            text not null check (postcode ~ '^[1-9][0-9]{3} [A-Z]{2}$'),
+  city                text not null,
+  -- huur
+  rent_price          numeric(10,2) check (rent_price is null or rent_price >= 0),
+  price_on_request    boolean not null default false,
+  service_costs       numeric(10,2) check (service_costs is null or service_costs >= 0),
+  vat_applicable      boolean not null default false,
+  -- kenmerken waarop gezocht/gesorteerd kan worden
+  surface_m2          integer check (surface_m2 is null or surface_m2 > 0),
+  plot_m2             integer check (plot_m2 is null or plot_m2 > 0),
+  rooms               integer check (rooms is null or rooms >= 0),
+  build_year          integer check (build_year is null or build_year between 1000 and 2100),
+  energy_label        text,
+  -- overige kenmerken (slaapkamers, buitenruimte, voorzieningen, ...) — zie js/fields.js
+  features            jsonb not null default '{}'::jsonb,
+  description         text check (char_length(description) <= 5000),
+  selection_criteria  text check (char_length(selection_criteria) <= 2000),
   photos              text[] not null default '{}',
-  exterior_only       boolean not null default false,  -- verhuurder verklaart: alleen buitenfoto's (bewoonde woning)
-  moderation          text not null default 'pending'
-                        check (moderation in ('pending','approved','rejected')),
+  exterior_only       boolean not null default false,
+  moderation          text not null default 'pending' check (moderation in ('pending','approved','rejected')),
   moderation_note     text,
   created_at          timestamptz not null default now(),
   updated_at          timestamptz not null default now(),
+  constraint price_given check (price_on_request or rent_price is not null),
   -- bewoonde woonruimte: alleen buitenfoto's (privacy zittende huurder)
   constraint exterior_photos_when_occupied check (
     category not in ('woning','appartement','kamer') or status = 'beschikbaar'
     or cardinality(photos) = 0 or exterior_only
-  ),
-  -- woonruimte: selectiecriteria verplicht (Wet goed verhuurderschap)
-  constraint criteria_required_for_housing check (
-    category not in ('woning','appartement','kamer')
-    or char_length(coalesce(selection_criteria,'')) >= 10
   )
 );
 
-create index if not exists properties_public_idx on public.properties (moderation, city, category, status);
+create index if not exists properties_public_idx on public.properties (moderation, category, status);
 create index if not exists properties_owner_idx  on public.properties (owner_id);
+create index if not exists properties_postcode_idx on public.properties (postcode);
 
--- Moderatieregels: alleen de beheerder bepaalt 'moderation'.
--- Nieuw pand → pending. Inhoud (tekst/foto's) gewijzigd → opnieuw pending.
--- Alleen status/datum/prijs wijzigen → blijft goedgekeurd.
+-- Moderatie: alleen de beheerder bepaalt 'moderation'.
+-- Nieuw pand → pending. Adres, omschrijving of foto's gewijzigd → opnieuw pending.
+-- Alleen status/prijs/kenmerken wijzigen → blijft goedgekeurd.
 create or replace function public.properties_moderation_guard()
 returns trigger language plpgsql security definer set search_path = public as $$
 begin
   new.updated_at := now();
-  if public.is_admin() then
-    return new;
-  end if;
+  if auth.uid() is null or public.is_admin() then return new; end if;
   if tg_op = 'INSERT' then
     new.moderation := 'pending';
     new.moderation_note := null;
@@ -95,11 +132,11 @@ begin
     new.owner_id := old.owner_id;
     new.moderation := old.moderation;
     new.moderation_note := old.moderation_note;
-    if new.title is distinct from old.title
-       or new.description is distinct from old.description
-       or new.photos is distinct from old.photos
-       or new.selection_criteria is distinct from old.selection_criteria
-       or new.category is distinct from old.category then
+    if row(new.street, new.house_number, new.house_addition, new.postcode, new.city, new.category, new.subtype,
+           new.description, new.photos, new.selection_criteria)
+       is distinct from
+       row(old.street, old.house_number, old.house_addition, old.postcode, old.city, old.category, old.subtype,
+           old.description, old.photos, old.selection_criteria) then
       new.moderation := 'pending';
       new.moderation_note := null;
     end if;
@@ -108,8 +145,7 @@ begin
 end $$;
 
 drop trigger if exists properties_moderation on public.properties;
-create trigger properties_moderation
-  before insert or update on public.properties
+create trigger properties_moderation before insert or update on public.properties
   for each row execute function public.properties_moderation_guard();
 
 -- ─────────────────────────────────────────────────────────────
@@ -127,10 +163,8 @@ create table if not exists public.interests (
   expires_at    timestamptz not null default (now() + interval '6 months'),
   unique (property_id, user_id)
 );
-
 create index if not exists interests_property_idx on public.interests (property_id, created_at);
 
--- Publiek aantal actieve geïnteresseerden (zonder persoonsgegevens)
 create or replace function public.interest_counts(ids uuid[])
 returns table (property_id uuid, n bigint)
 language sql stable security definer set search_path = public as $$
@@ -141,7 +175,6 @@ language sql stable security definer set search_path = public as $$
   group by i.property_id;
 $$;
 
--- Interesse verlengen met 6 maanden
 create or replace function public.renew_interest(interest_id uuid)
 returns void language sql security definer set search_path = public as $$
   update public.interests set expires_at = now() + interval '6 months'
@@ -169,71 +202,62 @@ alter table public.properties enable row level security;
 alter table public.interests  enable row level security;
 alter table public.reports    enable row level security;
 
--- profiles
-drop policy if exists "profiel lezen"   on public.profiles;
+-- profiles: eigen profiel lezen/wijzigen; beheerder ziet alles
+drop policy if exists "profiel lezen"    on public.profiles;
 drop policy if exists "profiel wijzigen" on public.profiles;
-create policy "profiel lezen" on public.profiles for select
-  using (id = auth.uid() or public.is_admin());
-create policy "profiel wijzigen" on public.profiles for update
-  using (id = auth.uid())
-  with check (id = auth.uid() and is_admin = public.is_admin());
+create policy "profiel lezen" on public.profiles for select using (id = auth.uid() or public.is_admin());
+create policy "profiel wijzigen" on public.profiles for update using (id = auth.uid() or public.is_admin());
 
--- properties
+-- properties: iedereen ziet goedgekeurde panden; alleen verhuurders plaatsen
 drop policy if exists "panden lezen"     on public.properties;
 drop policy if exists "pand toevoegen"   on public.properties;
 drop policy if exists "pand wijzigen"    on public.properties;
 drop policy if exists "pand verwijderen" on public.properties;
 create policy "panden lezen" on public.properties for select
   using (moderation = 'approved' or owner_id = auth.uid() or public.is_admin());
-create policy "pand toevoegen" on public.properties for insert
-  to authenticated with check (owner_id = auth.uid());
+create policy "pand toevoegen" on public.properties for insert to authenticated
+  with check (owner_id = auth.uid() and public.is_verhuurder());
 create policy "pand wijzigen" on public.properties for update
   using (owner_id = auth.uid() or public.is_admin());
 create policy "pand verwijderen" on public.properties for delete
   using (owner_id = auth.uid() or public.is_admin());
 
--- interests
+-- interests: iedere ingelogde gebruiker mag reageren (niet op eigen pand)
 drop policy if exists "interesse lezen"     on public.interests;
 drop policy if exists "interesse toevoegen" on public.interests;
 drop policy if exists "interesse wijzigen"  on public.interests;
 drop policy if exists "interesse intrekken" on public.interests;
 create policy "interesse lezen" on public.interests for select
-  using (
-    user_id = auth.uid()
-    or public.is_admin()
-    or exists (select 1 from public.properties p where p.id = property_id and p.owner_id = auth.uid())
-  );
-create policy "interesse toevoegen" on public.interests for insert
-  to authenticated with check (
-    user_id = auth.uid()
-    and exists (select 1 from public.properties p
-                where p.id = property_id and p.moderation = 'approved' and p.owner_id <> auth.uid())
-  );
+  using (user_id = auth.uid() or public.is_admin()
+         or exists (select 1 from public.properties p where p.id = property_id and p.owner_id = auth.uid()));
+create policy "interesse toevoegen" on public.interests for insert to authenticated
+  with check (user_id = auth.uid()
+              and exists (select 1 from public.properties p
+                          where p.id = property_id and p.moderation = 'approved' and p.owner_id <> auth.uid()));
 create policy "interesse wijzigen" on public.interests for update
   using (user_id = auth.uid()) with check (user_id = auth.uid());
 create policy "interesse intrekken" on public.interests for delete
   using (user_id = auth.uid() or public.is_admin());
 
 -- reports
-drop policy if exists "melding doen"   on public.reports;
-drop policy if exists "meldingen lezen" on public.reports;
+drop policy if exists "melding doen"       on public.reports;
+drop policy if exists "meldingen lezen"    on public.reports;
 drop policy if exists "melding afhandelen" on public.reports;
-create policy "melding doen" on public.reports for insert
-  to authenticated with check (reporter_id = auth.uid());
+create policy "melding doen" on public.reports for insert to authenticated with check (reporter_id = auth.uid());
 create policy "meldingen lezen" on public.reports for select using (public.is_admin());
 create policy "melding afhandelen" on public.reports for update using (public.is_admin());
 
 -- ─────────────────────────────────────────────────────────────
--- Opslag voor foto's
+-- Opslag voor foto's (alleen verhuurders uploaden, in hun eigen map)
 -- ─────────────────────────────────────────────────────────────
 insert into storage.buckets (id, name, public, file_size_limit, allowed_mime_types)
 values ('photos', 'photos', true, 3145728, array['image/jpeg','image/png','image/webp'])
 on conflict (id) do nothing;
 
-drop policy if exists "foto uploaden"   on storage.objects;
+drop policy if exists "foto uploaden"    on storage.objects;
 drop policy if exists "foto verwijderen" on storage.objects;
 create policy "foto uploaden" on storage.objects for insert to authenticated
-  with check (bucket_id = 'photos' and (storage.foldername(name))[1] = auth.uid()::text);
+  with check (bucket_id = 'photos' and (storage.foldername(name))[1] = auth.uid()::text and public.is_verhuurder());
 create policy "foto verwijderen" on storage.objects for delete to authenticated
   using (bucket_id = 'photos' and (storage.foldername(name))[1] = auth.uid()::text);
 

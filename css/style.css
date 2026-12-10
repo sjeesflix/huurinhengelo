@@ -228,3 +228,53 @@ dialog::backdrop { background: rgb(27 39 51 / .4); }
   .stats { gap: 16px; flex-wrap: wrap; }
   .seg { overflow-x: auto; }
 }
+
+/* ───── kaarten en detail: type boven het adres */
+.card-type { font-size: .82rem; color: var(--muted); margin-bottom: 1px; }
+.detail .type { margin: 0; color: var(--muted); font-weight: 500; }
+.detail h1 { margin-bottom: .2em; }
+.badge.role { background: var(--accent-soft); color: var(--accent-2); margin-left: 6px; }
+
+/* ───── keuze huurder / verhuurder */
+.choice { display: grid; gap: 10px; margin: 8px 0 22px; }
+.opt { display: flex; gap: 12px; align-items: flex-start; border: 1px solid var(--line); border-radius: 10px; padding: 14px 16px; cursor: pointer; }
+.opt:has(input:checked) { border-color: var(--accent); background: var(--accent-soft); }
+.opt input { margin-top: 4px; accent-color: var(--accent); }
+.opt strong { display: block; }
+.opt small { color: var(--muted); font-size: .88rem; }
+
+/* ───── pandformulier */
+.form section { border-top: 1px solid var(--line); padding: 6px 0 22px; display: flex; flex-direction: column; gap: 14px; }
+.form section:first-child { border-top: 0; }
+.form h2 { font-size: 1.1rem; margin: 18px 0 0; }
+.form label { display: flex; flex-direction: column; gap: 5px; font-weight: 600; font-size: .9rem; }
+.form label .muted { font-weight: 400; }
+.form label.check { flex-direction: row; align-items: flex-start; gap: 8px; font-weight: 400; }
+.addr { display: grid; grid-template-columns: 2fr 1fr 1fr; gap: 12px; }
+.checks { display: flex; gap: 24px; flex-wrap: wrap; }
+.title-preview { margin: 0; font-size: .88rem; color: var(--muted); }
+.title-preview strong { color: var(--ink); }
+.feature-grid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 12px; }
+.feature-grid fieldset { grid-column: 1 / -1; }
+fieldset.multi { border: 0; padding: 0; margin: 4px 0 0; display: flex; flex-wrap: wrap; gap: 6px; }
+fieldset.multi legend { font-weight: 600; font-size: .9rem; margin-bottom: 6px; padding: 0; }
+.pill { cursor: pointer; }
+.form .pill { flex-direction: row; font-weight: 500; }
+.pill input { position: absolute; opacity: 0; pointer-events: none; }
+.pill span { display: inline-block; padding: 6px 12px; border: 1px solid #d3d9de; border-radius: 999px; font-size: .88rem; }
+.pill input:checked + span { background: var(--accent-soft); border-color: var(--accent); color: var(--accent-2); }
+.pill input:focus-visible + span { outline: 2px solid var(--accent); outline-offset: 2px; }
+.invalid { border-color: var(--red) !important; box-shadow: 0 0 0 3px #fbe4e1 !important; }
+input:disabled { background: var(--bg-2); color: var(--muted); }
+@media (max-width: 700px) {
+  .feature-grid { grid-template-columns: 1fr 1fr; }
+  .addr { grid-template-columns: 1fr 1fr; }
+  .addr label:first-child { grid-column: 1 / -1; }
+}
+
+/* labels: tekst en "(optioneel)" op één regel, veld eronder */
+.form label:not(.check):not(.pill), .stack label:not(.check) { display: block; }
+.form label:not(.check):not(.pill) > :is(input, select, textarea),
+.stack label:not(.check) > :is(input, select, textarea) { display: block; margin-top: 5px; }
+.two, .addr, .feature-grid { align-items: end; }
+.form .lbl { display: block; }

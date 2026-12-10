@@ -8,13 +8,14 @@ Het volledige concept (rollen, shortlist, moderatie, privacy, verdienmodel, road
 ## Techniek
 - **Statische website** (HTML, CSS, JavaScript-modules, geen build-stap) → gehost op **GitHub Pages**.
 - **Supabase** (EU, Frankfurt) voor database, inloggen via e-maillink en foto-opslag. Gratis laag.
-- Zonder Supabase-gegevens draait de site in **demomodus**: voorbeeldpanden, alles in de browser van de bezoeker.
+- Zonder Supabase-gegevens draait de site in **demomodus**: voorbeeldpanden, alles in de browser van de bezoeker. In de demo kies je bij inloggen zelf je rol (huurder, verhuurder of beheerder).
 
 ```
 index.html          app-shell
 css/style.css       vormgeving
 js/config.js        Supabase-URL en publieke sleutel (leeg = demo)
 js/data.js          datalaag: Supabase óf demo
+js/fields.js        categorieën, types en kenmerken van panden
 js/app.js           pagina's en routing (#/...)
 supabase/schema.sql tabellen, beveiligingsregels (RLS), opslag
 CONCEPT.md          productconcept

@@ -34,13 +34,28 @@ verhuurder direct die shortlist.
 Woning · Appartement · Kamer/studio · Kantoorruimte · Bedrijfsruimte/hal · Winkelruimte · Opslag/garagebox · Overig.
 Woonruimte en bedrijfsmatig vastgoed hebben andere regels (zie *Wet goed verhuurderschap* hieronder), dus de app weet welke categorieën woonruimte zijn.
 
-## Accounts
-Eén accounttype voor iedereen: met hetzelfde account kun je panden aanbieden én je op shortlists zetten.
-Dat is eenvoudiger dan aparte huurder- en verhuurderaccounts, en veel mensen zijn beide (een ondernemer die een
-kantoor zoekt en een garagebox verhuurt). In het dashboard staan twee tabbladen: *Mijn panden* en *Mijn interesses*.
+## Accounts en rollen
+Eén login per persoon (e-mailadres), met een rol:
+- **Huurder:** alleen e-mail nodig. Kan reageren op panden en op shortlists staan. Kan géén panden plaatsen.
+- **Verhuurder:** vult daarnaast naam, telefoonnummer, optioneel bedrijfsnaam en KvK-nummer in, en gaat akkoord met de huisregels.
+  Kan panden plaatsen en de shortlists van zijn eigen panden zien. Kan ook zelf reageren op andere panden.
+- **Beheerder:** alles, plus moderatie en een overzicht van verhuurders. Alleen in de database toe te kennen.
+
+Bij registratie kies je "Ik zoek een pand" of "Ik verhuur panden". Een huurder kan later met hetzelfde account verhuurder worden;
+zijn shortlists blijven bestaan. De database dwingt dit af: alleen verhuurders kunnen panden en foto's opslaan,
+niemand kan zichzelf beheerder maken, en een verhuurder kan pas verhuurder zijn als naam, telefoon en akkoord ingevuld zijn.
 Inloggen gaat met een **inloglink per e-mail** (geen wachtwoorden om te beheren of te lekken).
 
-Daarnaast is er een **beheerder**rol (jij) voor moderatie.
+## Pandgegevens
+- **Titel** wordt automatisch gemaakt uit type en adres, bv. "Twee-onder-een-kapwoning, Dorpsstraat 12".
+- **Type per categorie** (vrijstaand, twee-onder-een-kap, rijtjeswoning, bovenwoning, bedrijfsunit in verzamelgebouw, …).
+- **Adres verplicht:** straat, huisnummer, postcode (gecontroleerd op Nederlands formaat) en plaats.
+- **Huur:** prijs per maand of "prijs op aanvraag", servicekosten, exclusief btw (bedrijfsmatig).
+- **Kenmerken** afhankelijk van de categorie: woon-/gebruiksoppervlakte, perceeloppervlakte, kamers, slaapkamers, badkamers,
+  verdieping, bouwjaar, energielabel, oplevering, buitenruimte, parkeren, huisdieren, soort huurcontract, vrije hoogte,
+  minimale huurtermijn en voorzieningen (overheaddeur, krachtstroom, glasvezel, …). Alle kenmerken zijn optioneel.
+- **Omschrijving en selectiecriteria** zijn optioneel.
+- Alle keuzelijsten staan op één plek: `js/fields.js`.
 
 ## De shortlist
 - Een geïnteresseerde zet zich op de lijst met naam, e-mail, optioneel telefoon en een korte motivatie
@@ -57,7 +72,7 @@ Daarnaast is er een **beheerder**rol (jij) voor moderatie.
 Sinds 2023 moeten verhuurders van woonruimte transparant selecteren met objectieve, niet-discriminerende
 criteria, die werkwijze openbaar maken, en afgewezen kandidaten uitleggen waarom iemand anders is gekozen.
 Het platform helpt hierbij en vermijdt zelf risico:
-- Bij woonruimte is het veld **Selectiecriteria** verplicht en wordt het publiek op de pandpagina getoond.
+- Bij woonruimte kan de verhuurder **selectiecriteria** opgeven (optioneel); die staan dan publiek op de pandpagina.
 - De shortlist vraagt **geen** gegevens die tot discriminatie kunnen leiden (geen foto, leeftijd, nationaliteit enz.).
 - De shortlist staat standaard op volgorde van aanmelding.
 - (v2) Sjabloonbericht voor afgewezen kandidaten met de reden.
@@ -85,7 +100,6 @@ Het platform helpt hierbij en vermijdt zelf risico:
 - Gebruikers kunnen hun interesses intrekken en hun account laten verwijderen.
 - Interesses verlopen automatisch (zie hierboven).
 - Privacyverklaring op de site (concept, nog juridisch te laten checken).
-- Het exacte adres is optioneel: verhuurders kunnen alleen straat + postcode of alleen de wijk tonen.
 - **Bewoonde woningen: alleen buitenfoto's**, uit respect voor de zittende huurder. De verhuurder bevestigt dit bij het plaatsen, de database dwingt de bevestiging af, en de beheerder controleert het bij moderatie.
 
 ## Moderatie
