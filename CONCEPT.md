@@ -1,0 +1,141 @@
+# Huur in Hengelo — concept
+
+## In één zin
+Een platform waar verhuurders hun panden **permanent** tonen — ook als ze verhuurd zijn — zodat
+geïnteresseerden zich per pand op een **shortlist** kunnen zetten. Komt het pand vrij, dan benadert de
+verhuurder direct die shortlist.
+
+## Het probleem
+- Een pand staat pas online als het al leeg staat of bijna leeg komt. Dan begint het zoeken naar een huurder pas.
+- Elke week leegstand is gemiste huur voor de verhuurder, en een woning of bedrijfsruimte die niemand gebruikt,
+  terwijl er een tekort is.
+- Huurders kunnen alleen reageren op wat *nu* vrij is. Wie precies dát kantoor of dát huis wil, kan niets.
+
+## Het idee
+| | Funda / Pararius / Funda in Business | Huur in Hengelo |
+|---|---|---|
+| Wat staat erop | alleen wat nu vrij is | **alle** verhuurpanden, verhuurd of niet |
+| Na verhuur | advertentie verdwijnt | pand blijft staan als *verhuurd* |
+| Reageren | alleen op beschikbaar aanbod | ook op verhuurde panden → **shortlist** |
+| Bij opzegging | opnieuw adverteren en wachten | shortlist direct benaderen |
+
+**Voordelen voor de verhuurder:** kortere leegstand, minder werk, inzicht in de vraag naar zijn pand.
+**Voordelen voor de huurder:** je kunt je melden voor de plek die je echt wilt, ook als die nu bezet is.
+**Maatschappelijk:** minder leegstand van woningen en bedrijfsruimte.
+
+## Pandstatussen
+1. **Beschikbaar** — kan nu gehuurd worden.
+2. **Binnenkort beschikbaar** — huur is opgezegd, met datum *beschikbaar vanaf*. Dit is het moment waarop de shortlist wordt benaderd.
+3. **Verhuurd** — bezet, maar je kunt je op de shortlist zetten.
+
+## Categorieën
+Woning · Appartement · Kamer/studio · Kantoorruimte · Bedrijfsruimte/hal · Winkelruimte · Opslag/garagebox · Overig.
+Woonruimte en bedrijfsmatig vastgoed hebben andere regels (zie *Wet goed verhuurderschap* hieronder), dus de app weet welke categorieën woonruimte zijn.
+
+## Accounts
+Eén accounttype voor iedereen: met hetzelfde account kun je panden aanbieden én je op shortlists zetten.
+Dat is eenvoudiger dan aparte huurder- en verhuurderaccounts, en veel mensen zijn beide (een ondernemer die een
+kantoor zoekt en een garagebox verhuurt). In het dashboard staan twee tabbladen: *Mijn panden* en *Mijn interesses*.
+Inloggen gaat met een **inloglink per e-mail** (geen wachtwoorden om te beheren of te lekken).
+
+Daarnaast is er een **beheerder**rol (jij) voor moderatie.
+
+## De shortlist
+- Een geïnteresseerde zet zich op de lijst met naam, e-mail, optioneel telefoon en een korte motivatie
+  (bijv. "ZZP'er, zoek kantoor voor 2 personen per 2027").
+- Publiek zichtbaar is alleen het **aantal** geïnteresseerden ("12 mensen op de shortlist"). Dat is sociaal bewijs voor de
+  verhuurder en een signaal voor de huurder.
+- Alleen de eigenaar van het pand ziet de namen en contactgegevens.
+- **Interesse verloopt na 6 maanden**, tenzij de huurder die verlengt (één klik, met een herinneringsmail). Zo blijft de lijst
+  actueel: een shortlist vol mensen die al lang iets anders gevonden hebben, is niets waard.
+- Bij *Binnenkort beschikbaar* kan de verhuurder met één knop de hele shortlist mailen (v1: via een BCC-mail vanuit zijn eigen
+  mailprogramma; v2: automatische melding vanuit het platform).
+
+## Wet goed verhuurderschap (woonruimte)
+Sinds 2023 moeten verhuurders van woonruimte transparant selecteren met objectieve, niet-discriminerende
+criteria, die werkwijze openbaar maken, en afgewezen kandidaten uitleggen waarom iemand anders is gekozen.
+Het platform helpt hierbij en vermijdt zelf risico:
+- Bij woonruimte is het veld **Selectiecriteria** verplicht en wordt het publiek op de pandpagina getoond.
+- De shortlist vraagt **geen** gegevens die tot discriminatie kunnen leiden (geen foto, leeftijd, nationaliteit enz.).
+- De shortlist staat standaard op volgorde van aanmelding.
+- (v2) Sjabloonbericht voor afgewezen kandidaten met de reden.
+
+## Data en hosting (alles gratis te starten)
+- **Website:** statische site op **GitHub Pages** (gratis, met eigen domein huurinhengelo.nl en gratis HTTPS).
+- **Database, login en foto's:** **Supabase**, regio **Frankfurt (EU)**. De gratis laag biedt een Postgres-database, inloggen via e-mail en
+  opslag voor foto's. Dit is genoeg voor een lokale start met honderden panden.
+- GitHub Pages kan zelf geen gegevens opslaan; daarom praat de website rechtstreeks met Supabase. De publieke sleutel in de code
+  is daarvoor bedoeld: de beveiliging zit in de **Row Level Security**-regels in de database (`supabase/schema.sql`), niet in de sleutel.
+- **Overstappen kan altijd:** Supabase is gewone Postgres, dus de data is te exporteren.
+
+### Wie mag wat (afgedwongen in de database)
+| Gegevens | Wie mag lezen | Wie mag schrijven |
+|---|---|---|
+| Goedgekeurde panden | iedereen | eigenaar |
+| Panden in afwachting/afgewezen | eigenaar, beheerder | eigenaar |
+| Shortlist (namen, contact) | eigenaar van het pand, de huurder zelf, beheerder | de huurder zelf |
+| Aantal op shortlist | iedereen | — |
+| Meldingen | beheerder | ingelogde gebruikers |
+
+### AVG / privacy
+- Data blijft in de EU (Supabase Frankfurt).
+- Minimale gegevens; geen tracking-cookies, alleen een sessie voor het inloggen.
+- Gebruikers kunnen hun interesses intrekken en hun account laten verwijderen.
+- Interesses verlopen automatisch (zie hierboven).
+- Privacyverklaring op de site (concept, nog juridisch te laten checken).
+- Het exacte adres is optioneel: verhuurders kunnen alleen straat + postcode of alleen de wijk tonen.
+
+## Moderatie
+1. **Elk nieuw pand begint als *in afwachting*** en is pas zichtbaar na goedkeuring door de beheerder. Bij een lokale start is dit
+   prima te doen en het voorkomt spam en nep-advertenties vanaf dag één.
+2. Wijzigt een verhuurder tekst of foto's van een goedgekeurd pand, dan gaat het opnieuw ter beoordeling.
+   Alleen de status wijzigen (verhuurd ↔ beschikbaar) gaat direct, omdat die snel moet kunnen.
+3. **Meldknop** op elk pand ("klopt niet", "oplichting", "discriminerend", "ongepast").
+4. Huisregels: alleen echte verhuurpanden, geen koop, geen vakantieverhuur per nacht, geen betalingen buiten het
+   huurcontract, geen discriminerende eisen.
+5. Later: *vertrouwde verhuurder* (na X goedgekeurde panden direct publiceren), verificatie via KvK-nummer of iDIN,
+   automatische tekstcontrole op verboden woorden ("geen buitenlanders", vooruitbetalen, etc.).
+6. Foto's worden in de browser verkleind (max 1600 px) voordat ze geüpload worden; dat spaart opslag.
+
+## Verdienmodel
+- **Fase 1 (nu):** volledig gratis. Doel: aanbod en tractie in Hengelo.
+- **Fase 2:** ca. **€ 2 per pand per maand** voor verhuurders, huurders altijd gratis. Een pand is maar één keer per maand leeg
+  voor het abonnement terugverdiend is, dus de waarde is makkelijk uit te leggen.
+  Betalingen via Mollie (NL, iDEAL, abonnementen).
+- **Mogelijke extra's:** uitgelicht pand, automatische meldingen naar de shortlist, statistieken
+  (hoeveel mensen bekeken/volgen je pand), koppeling voor makelaars en beheerders met veel panden.
+- Bestaande panden bij invoering van betalen: een overgangsperiode, zodat niemand verrast wordt.
+
+## Groeipad
+1. **Hengelo** — persoonlijk benaderen van verhuurders (o.a. eigen netwerk, lokale beleggers, bedrijfsverzamelgebouwen).
+2. **Twente** — Enschede, Almelo, Borne, Oldenzaal.
+3. **Achterhoek / Gelderland / landelijk.**
+De code ondersteunt nu al een veld *plaats*; uitbreiden is vooral een kwestie van domein en marketing.
+Optie: één platform met regionale domeinen (huurinhengelo.nl, huurintwente.nl) die naar een gefilterde weergave wijzen.
+
+## Roadmap
+**v1 (deze repo)**
+- [x] Aanbod bekijken en filteren (categorie, status, plaats, prijs)
+- [x] Pandpagina met status, *beschikbaar vanaf*, aantal op shortlist
+- [x] Inloggen met e-maillink
+- [x] Pand aanbieden/bewerken met foto's, status wijzigen
+- [x] Shortlist: aanmelden, intrekken, eigenaar ziet lijst, BCC-mail naar shortlist
+- [x] Moderatie: goedkeuren/afwijzen, meldingen
+- [x] Demomodus zonder database (voor het testen en laten zien)
+
+**v2**
+- Automatische e-mail naar de shortlist bij *binnenkort beschikbaar* (Supabase Edge Function + Resend)
+- Herinneringsmail om interesse te verlengen
+- Zoekprofielen: "mail me als er een kantoor > 50 m² in Hengelo bijkomt"
+- Kaartweergave
+- Account verwijderen in de app
+
+**v3**
+- Betaalde abonnementen (Mollie)
+- Verificatie verhuurders, statistieken, makelaarsaccounts
+- Regio's
+
+## Open vragen
+- Willen we huurprijzen verplicht maken, of "prijs op aanvraag" toestaan (gebruikelijk bij bedrijfsruimte)? → nu optioneel.
+- Mag een huurder zien *op welke plek* hij op de shortlist staat? → nu niet, om verkeerde verwachtingen te voorkomen.
+- Laten we makelaars toe in fase 1? → aanbevolen: ja, het vult het aanbod snel.
