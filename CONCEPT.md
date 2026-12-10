@@ -1,5 +1,7 @@
 # Huur in Hengelo — concept
 
+*Hengelo (Gld), gemeente Bronckhorst, Achterhoek.*
+
 ## In één zin
 Een platform waar verhuurders hun panden **permanent** tonen — ook als ze verhuurd zijn — zodat
 geïnteresseerden zich per pand op een **shortlist** kunnen zetten. Komt het pand vrij, dan benadert de
@@ -107,11 +109,12 @@ Het platform helpt hierbij en vermijdt zelf risico:
 - Bestaande panden bij invoering van betalen: een overgangsperiode, zodat niemand verrast wordt.
 
 ## Groeipad
-1. **Hengelo** — persoonlijk benaderen van verhuurders (o.a. eigen netwerk, lokale beleggers, bedrijfsverzamelgebouwen).
-2. **Twente** — Enschede, Almelo, Borne, Oldenzaal.
-3. **Achterhoek / Gelderland / landelijk.**
+1. **Hengelo (Gld)** — persoonlijk benaderen van verhuurders (eigen netwerk, ondernemers in het centrum, eigenaren op het bedrijventerrein, boeren met vrijgekomen schuren).
+2. **Gemeente Bronckhorst** — Zelhem, Vorden, Steenderen, Keppel, Hummelo. Hengelo alleen is te klein voor een levendig aanbod.
+3. **Achterhoek** — Doetinchem, Zutphen, Lochem, Winterswijk.
+4. **Gelderland / landelijk.**
 De code ondersteunt nu al een veld *plaats*; uitbreiden is vooral een kwestie van domein en marketing.
-Optie: één platform met regionale domeinen (huurinhengelo.nl, huurintwente.nl) die naar een gefilterde weergave wijzen.
+Optie: één platform met regionale domeinen (huurinhengelo.nl, huurindeachterhoek.nl) die naar een gefilterde weergave wijzen.
 
 ## Roadmap
 **v1 (deze repo)**
@@ -126,7 +129,7 @@ Optie: één platform met regionale domeinen (huurinhengelo.nl, huurintwente.nl)
 **v2**
 - Automatische e-mail naar de shortlist bij *binnenkort beschikbaar* (Supabase Edge Function + Resend)
 - Herinneringsmail om interesse te verlengen
-- Zoekprofielen: "mail me als er een kantoor > 50 m² in Hengelo bijkomt"
+- Zoekprofielen: "mail me als er een kantoor > 50 m² in Bronckhorst bijkomt"
 - Kaartweergave
 - Account verwijderen in de app
 

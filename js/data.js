@@ -98,7 +98,7 @@ class SupabaseBackend {
     if (f.status) q = q.eq('status', f.status);
     if (f.city) q = q.ilike('city', f.city);
     if (f.maxPrice) q = q.lte('rent_price', f.maxPrice);
-    if (f.q) q = q.or(`title.ilike.%${f.q}%,description.ilike.%${f.q}%`);
+    if (f.q) q = q.or(`title.ilike.%${f.q}%,description.ilike.%${f.q}%,city.ilike.%${f.q}%,street.ilike.%${f.q}%`);
     q = q.order('status', { ascending: true }).order('updated_at', { ascending: false });
     const { data, error } = await q;
     if (error) throw error;
@@ -215,7 +215,7 @@ class SupabaseBackend {
 }
 
 // ───────────────────────────────────────────── Demo (localStorage)
-const KEY = 'hih-demo-v2';
+const KEY = 'hih-demo-v3';
 const uid = () => (crypto.randomUUID ? crypto.randomUUID() : String(Math.random()).slice(2));
 const now = () => new Date().toISOString();
 const plusMonths = (n) => { const d = new Date(); d.setMonth(d.getMonth() + n); return d.toISOString(); };
@@ -224,34 +224,34 @@ const inDays = (n) => { const d = new Date(); d.setDate(d.getDate() + n); return
 function seed() {
   const owner = 'demo-verhuurder';
   const P = (o) => ({
-    id: uid(), owner_id: owner, city: 'Hengelo', postcode: '', street: '', show_address: true,
+    id: uid(), owner_id: owner, city: 'Hengelo (Gld)', postcode: '', street: '', show_address: true,
     photos: [], moderation: 'approved', moderation_note: null, price_note: '', selection_criteria: '',
     rooms: null, available_from: null, created_at: now(), updated_at: now(), ...o,
   });
   const props = [
-    P({ title: 'Jaren-30 woning met tuin', category: 'woning', street: 'Wijk Tuindorp \'t Lansink', status: 'verhuurd',
-      rent_price: 1395, price_note: 'excl. servicekosten', surface_m2: 118, rooms: 5,
-      description: 'Karakteristieke jaren-30 woning met diepe achtertuin, drie slaapkamers en een zolder. Dichtbij het centrum en het station.',
+    P({ title: 'Vrijstaande woning met grote tuin', category: 'woning', street: 'Rand van het dorp', status: 'verhuurd',
+      rent_price: 1495, price_note: 'excl. servicekosten', surface_m2: 132, rooms: 5,
+      description: 'Vrijstaande woning met vrij uitzicht over de weilanden, drie slaapkamers, inpandige garage en een tuin rondom. Fietsafstand tot het centrum.',
       selection_criteria: 'Bruto huishoudinkomen minimaal 3× de kale huur. Bij gelijke geschiktheid gaat de eerste aanmelding op de shortlist voor.' }),
-    P({ title: 'Kantoorruimte 65 m² met eigen opgang', category: 'kantoor', street: 'Centrum', status: 'binnenkort',
-      available_from: inDays(75), rent_price: 850, price_note: 'excl. btw en servicekosten', surface_m2: 65, rooms: 3,
-      description: 'Lichte kantoorruimte op de eerste verdieping, drie werkkamers en een pantry. Glasvezel aanwezig, parkeren in de directe omgeving.' }),
-    P({ title: 'Bedrijfshal 420 m² met overheaddeur', category: 'bedrijfsruimte', street: 'Bedrijventerrein Westermaat', status: 'verhuurd',
+    P({ title: 'Kantoorruimte 65 m² aan de Spalstraat', category: 'kantoor', street: 'Centrum', status: 'binnenkort',
+      available_from: inDays(75), rent_price: 725, price_note: 'excl. btw en servicekosten', surface_m2: 65, rooms: 3,
+      description: 'Lichte kantoorruimte op de eerste verdieping met drie werkkamers en een pantry. Glasvezel aanwezig, parkeren op het plein.' }),
+    P({ title: 'Bedrijfshal 420 m² met overheaddeur', category: 'bedrijfsruimte', street: 'Bedrijventerrein', status: 'verhuurd',
       rent_price: null, price_note: 'Prijs op aanvraag', surface_m2: 420,
-      description: 'Bedrijfshal met overheaddeur (4×4,5 m), krachtstroom, kantoorunit van 40 m² en eigen parkeerplaatsen.' }),
-    P({ title: 'Appartement 2 slaapkamers nabij station', category: 'appartement', street: 'Centrum', status: 'beschikbaar',
-      available_from: inDays(14), rent_price: 1095, price_note: 'incl. servicekosten', surface_m2: 78, rooms: 3,
-      description: 'Ruim appartement op de derde verdieping met lift, balkon op het zuiden en een berging in de onderbouw.',
-      selection_criteria: 'Bruto inkomen minimaal 3× de kale huur, geen huisdieren i.v.m. VvE-reglement. Bij gelijke geschiktheid volgorde van aanmelding.' }),
-    P({ title: 'Garagebox 18 m²', category: 'opslag', street: 'Hasseler Es', status: 'verhuurd',
-      rent_price: 95, surface_m2: 18,
-      description: 'Afsluitbare garagebox met elektra, geschikt voor auto of opslag.' }),
-    P({ title: 'Winkelruimte in de Enschedesestraat-omgeving', category: 'winkel', street: 'Centrum', status: 'verhuurd',
-      rent_price: 1650, price_note: 'excl. btw', surface_m2: 110,
+      description: 'Bedrijfshal met overheaddeur (4×4,5 m), krachtstroom, kantoorunit van 40 m² en eigen parkeerplaatsen. Snel op de N316.' }),
+    P({ title: 'Appartement boven winkel, 2 slaapkamers', category: 'appartement', street: 'Centrum', status: 'beschikbaar',
+      available_from: inDays(14), rent_price: 995, price_note: 'incl. servicekosten', surface_m2: 78, rooms: 3,
+      description: 'Ruim appartement boven een winkel in het dorpscentrum, met balkon op het zuiden en een eigen berging.',
+      selection_criteria: 'Bruto inkomen minimaal 3× de kale huur. Bij gelijke geschiktheid volgorde van aanmelding.' }),
+    P({ title: 'Schuur als opslag, 60 m²', category: 'opslag', street: 'Buitengebied', status: 'verhuurd',
+      rent_price: 175, surface_m2: 60,
+      description: 'Droge, afsluitbare schuur op een erf in het buitengebied. Geschikt voor caravan, boot of materiaalopslag. Elektra aanwezig.' }),
+    P({ title: 'Winkelruimte met etalage', category: 'winkel', city: 'Zelhem', street: 'Centrum', status: 'verhuurd',
+      rent_price: 1250, price_note: 'excl. btw', surface_m2: 110,
       description: 'Winkelruimte met grote etalage en opslagruimte achter. Bestemming detailhandel en dienstverlening.' }),
-    P({ title: 'Studio voor één persoon', category: 'kamer', street: 'Berflo Es', status: 'verhuurd',
-      rent_price: 640, price_note: 'incl. gas, water, licht', surface_m2: 26, rooms: 1,
-      description: 'Zelfstandige studio met eigen keuken en badkamer, op loopafstand van de supermarkt.',
+    P({ title: 'Studio in verbouwde boerderij', category: 'kamer', city: 'Vorden', street: 'Buitengebied', status: 'verhuurd',
+      rent_price: 690, price_note: 'incl. gas, water, licht', surface_m2: 32, rooms: 1,
+      description: 'Zelfstandige studio in een verbouwde boerderij, met eigen keuken, badkamer en terras.',
       selection_criteria: 'Eén persoon, bruto inkomen minimaal 2,5× de huur. Volgorde van aanmelding bij gelijke geschiktheid.' }),
   ];
   const names = ['Sanne', 'Mark', 'Fatima', 'Joris', 'Eva', 'Tim', 'Lotte', 'Bas', 'Noor', 'Daan', 'Iris', 'Ruben'];
@@ -308,7 +308,7 @@ class DemoBackend {
       .filter((p) => !f.status || p.status === f.status)
       .filter((p) => !f.city || p.city.toLowerCase() === f.city.toLowerCase())
       .filter((p) => !f.maxPrice || (p.rent_price != null && p.rent_price <= f.maxPrice))
-      .filter((p) => !q || (p.title + ' ' + p.description).toLowerCase().includes(q))
+      .filter((p) => !q || (p.title + ' ' + p.description + ' ' + p.city + ' ' + (p.street || '')).toLowerCase().includes(q))
       .sort((a, b) => order[a.status] - order[b.status] || b.updated_at.localeCompare(a.updated_at))
       .map((p) => this._c(p));
   }

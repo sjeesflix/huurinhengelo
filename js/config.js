@@ -6,4 +6,4 @@ export const SUPABASE_URL = '';
 export const SUPABASE_ANON_KEY = '';
 
 export const SITE_NAME = 'Huur in Hengelo';
-export const DEFAULT_CITY = 'Hengelo';
+export const DEFAULT_CITY = 'Hengelo (Gld)';

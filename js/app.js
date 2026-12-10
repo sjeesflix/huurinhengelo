@@ -46,24 +46,29 @@ function placeholder(cat) {
   return `<svg class="ph ph-${cat}" viewBox="0 0 120 120" aria-hidden="true"><g fill="none" stroke="currentColor" stroke-width="2.5" stroke-linejoin="round">${ICONS[cat] || ICONS.overig}</g></svg>`;
 }
 function cover(p) {
+  const ribbon = p.status === 'verhuurd' ? '<span class="ribbon">VERHUURD</span>' : '';
   return p.photos?.length
-    ? `<img src="${esc(p.photos[0])}" alt="" loading="lazy">`
-    : placeholder(p.category);
+    ? `<img src="${esc(p.photos[0])}" alt="" loading="lazy">${ribbon}`
+    : `${placeholder(p.category)}${ribbon}`;
 }
 function location_(p) {
   return [p.show_address !== false ? p.street : '', p.city].filter(Boolean).join(', ');
 }
+function wachtend(n) {
+  return `<b>${n}</b> op de shortlist`;
+}
 
 function card(p) {
+  const badge = p.status === 'verhuurd' ? '' : statusBadge(p);
   return `<a class="card" href="#/pand/${p.id}">
-    <div class="card-img">${cover(p)}${statusBadge(p)}</div>
+    <div class="card-img tint-${p.category}">${cover(p)}${badge}</div>
     <div class="card-body">
-      <div class="card-cat">${esc(CATEGORIES[p.category])}${p.surface_m2 ? ` · ${p.surface_m2} m²` : ''}</div>
+      <div class="card-cat">${esc(CATEGORIES[p.category])}${p.surface_m2 ? `, ${p.surface_m2} m²` : ''}</div>
       <h3>${esc(p.title)}</h3>
       <div class="card-loc">${esc(location_(p))}</div>
       <div class="card-foot">
-        <span class="price">${euro(p.rent_price) ? `${euro(p.rent_price)}<small> /mnd</small>` : '<small>Prijs op aanvraag</small>'}</span>
-        <span class="count" title="Mensen op de shortlist">${icon('users')} ${p.interest_count || 0}</span>
+        <span class="price">${euro(p.rent_price) ? `${euro(p.rent_price)}<small> per maand</small>` : '<small>Prijs op aanvraag</small>'}</span>
+        <span class="count">${wachtend(p.interest_count || 0)}</span>
       </div>
     </div>
   </a>`;
@@ -92,44 +97,80 @@ const views = {};
 
 views.home = async (params) => {
   const f = Object.fromEntries(params);
+  const all = await api.listProperties({});
+  const totalInterest = all.reduce((n, p) => n + (p.interest_count || 0), 0);
+  const rented = all.filter((p) => p.status === 'verhuurd').length;
+  const top = all.reduce((m, p) => ((p.interest_count || 0) > (m?.interest_count || 0) ? p : m), null);
+  const chip = (k, v) => {
+    const q = new URLSearchParams(f); if (k) q.set('category', k); else q.delete('category');
+    const qs = q.toString();
+    return `<a class="chip ${(f.category || '') === k ? 'on' : ''}" href="#/${qs ? '?' + qs : ''}">${v}</a>`;
+  };
   app.innerHTML = `
   <section class="hero">
-    <div class="wrap">
-      <h1>Alle huurpanden in Hengelo.<br><span>Ook de verhuurde.</span></h1>
-      <p class="lead">Zet je op de shortlist van het pand dat je écht wilt. Komt het vrij, dan hoor je het als eerste.
-      Verhuurders vinden zo sneller een nieuwe huurder, en panden staan korter leeg.</p>
-      <div class="hero-cta">
-        <a class="btn primary" href="#/aanbieden">Pand aanbieden</a>
-        <a class="btn ghost" href="#/hoe-werkt-het">Hoe werkt het?</a>
+    <div class="wrap hero-grid">
+      <div>
+        <h1>Verhuurd? Zet je toch op de lijst.</h1>
+        <p class="lead">Hier blijven huurpanden in Hengelo en omgeving staan, ook als er iemand in zit.
+        Meld je aan voor de woning, het kantoor of de schuur die je echt wilt. Wordt de huur opgezegd,
+        dan benadert de verhuurder eerst de shortlist.</p>
+        <div class="hero-cta">
+          <a class="btn primary" href="#/" id="toList">Bekijk het aanbod</a>
+          <a class="btn" href="#/aanbieden">Zet je pand erop</a>
+        </div>
+        <div class="tally">
+          <div><b>${all.length}</b>panden</div>
+          <div><b>${rented}</b>nu verhuurd</div>
+          <div><b>${totalInterest}</b>mensen op een shortlist</div>
+        </div>
+      </div>
+      <div class="board-wrap" aria-hidden="true">
+        <div class="board"><div class="te">TE HUUR</div><div class="url">huurinhengelo.nl</div><div class="strip">VERHUURD</div></div>
+        <div class="pole"></div>
+        ${top ? `<div class="tag"><b>${top.interest_count}</b> wachten erop</div>` : ''}
       </div>
     </div>
   </section>
-  <section class="wrap">
+  <section class="flow">
+    <div class="wrap">
+      <h2>Van verhuurd naar nieuwe huurder, zonder leegstand</h2>
+      <ol>
+        <li><h3>Het pand blijft online</h3><p>De verhuurder zet al zijn panden erop, ook als ze verhuurd zijn.</p></li>
+        <li><h3>Jij meldt je alvast aan</h3><p>Je komt op de shortlist van dat ene pand. Je aanmelding is zes maanden geldig en je verlengt met één klik.</p></li>
+        <li><h3>Huur opgezegd: shortlist eerst</h3><p>De verhuurder mailt de shortlist voordat het pand leeg staat.</p></li>
+      </ol>
+    </div>
+  </section>
+  <section class="wrap" id="aanbod">
+    <div class="listing-head">
+      <h2>Aanbod</h2>
+      <nav class="chips">${chip('', 'Alles')}${Object.entries(CATEGORIES).map(([k, v]) => chip(k, v)).join('')}</nav>
+    </div>
     <form class="filters" id="filters">
-      <input type="search" name="q" placeholder="Zoek op trefwoord" value="${esc(f.q || '')}">
-      <select name="category"><option value="">Alle categorieën</option>
-        ${Object.entries(CATEGORIES).map(([k, v]) => `<option value="${k}" ${f.category === k ? 'selected' : ''}>${v}</option>`).join('')}
-      </select>
+      <input type="search" name="q" placeholder="Zoek op trefwoord of plaats" value="${esc(f.q || '')}">
       <select name="status"><option value="">Elke status</option>
         ${Object.entries(STATUSES).map(([k, v]) => `<option value="${k}" ${f.status === k ? 'selected' : ''}>${v}</option>`).join('')}
       </select>
-      <input type="number" name="maxPrice" placeholder="Max. huur €" min="0" step="50" value="${esc(f.maxPrice || '')}">
+      <input type="number" name="maxPrice" placeholder="Max. huur in €" min="0" step="50" value="${esc(f.maxPrice || '')}">
       <button class="btn primary">Zoeken</button>
     </form>
-    <div id="results" class="grid"><div class="muted">Laden…</div></div>
+    <div id="results" class="grid"></div>
   </section>`;
+  $('#toList').addEventListener('click', (e) => { e.preventDefault(); $('#aanbod').scrollIntoView({ behavior: 'smooth' }); });
   $('#filters').addEventListener('submit', (e) => {
     e.preventDefault();
-    const q = new URLSearchParams([...new FormData(e.target)].filter(([, v]) => v)).toString();
-    go('#/' + (q ? '?' + q : ''));
+    const q = new URLSearchParams([...new FormData(e.target)].filter(([, v]) => v));
+    if (f.category) q.set('category', f.category);
+    go('#/' + (q.toString() ? '?' + q : ''));
   });
   const clean = { ...f };
   if (clean.q) clean.q = clean.q.replace(/[,()%*]/g, ' ').trim();
   if (clean.maxPrice) clean.maxPrice = Number(clean.maxPrice);
-  const list = await api.listProperties(clean);
+  const list = Object.keys(clean).length ? await api.listProperties(clean) : all;
   $('#results').innerHTML = list.length
     ? list.map(card).join('')
-    : `<div class="empty">Geen panden gevonden met deze filters.</div>`;
+    : `<div class="empty">Geen panden met deze filters. <a href="#/">Toon alles</a></div>`;
+  if (Object.keys(f).length) requestAnimationFrame(() => $('#aanbod').scrollIntoView());
 };
 
 views.pand = async (params, id) => {
@@ -154,13 +195,13 @@ views.pand = async (params, id) => {
       <h3>Jouw pand</h3>
       <p><strong>${p.interest_count}</strong> ${p.interest_count === 1 ? 'persoon staat' : 'mensen staan'} op de shortlist.</p>
       <a class="btn primary block" href="#/shortlist/${p.id}">Shortlist bekijken</a>
-      <a class="btn ghost block" href="#/bewerk/${p.id}">Bewerken</a>
+      <a class="btn block" href="#/bewerk/${p.id}">Bewerken</a>
     </div>`;
   } else if (myInt) {
     side = `<div class="panel ok">
       <h3>${icon('bell')} Je staat op de shortlist</h3>
       <p>Aangemeld op ${datum(myInt.created_at)}. Geldig tot ${datum(myInt.expires_at)}.</p>
-      <button class="btn ghost block" id="withdraw">Afmelden</button>
+      <button class="btn block" id="withdraw">Afmelden</button>
     </div>`;
   } else {
     const intro = p.status === 'verhuurd'
@@ -171,7 +212,7 @@ views.pand = async (params, id) => {
     side = `<div class="panel">
       <h3>${p.status === 'verhuurd' ? 'Op de shortlist' : 'Interesse tonen'}</h3>
       <p class="muted">${intro}</p>
-      <p class="count-big">${icon('users')} <strong>${p.interest_count}</strong> op de shortlist</p>
+      <p class="count-big"><b>${p.interest_count}</b> ${p.interest_count === 1 ? 'persoon staat' : 'mensen staan'} al op de shortlist</p>
       ${u ? `<form id="interest" class="stack">
           <label>Naam<input name="name" required minlength="2" value="${esc(u.name || '')}"></label>
           <label>E-mail<input name="email" type="email" required value="${esc(u.email)}"></label>
@@ -189,7 +230,7 @@ views.pand = async (params, id) => {
     <a href="#/" class="back">← Terug naar het aanbod</a>
     <div class="detail-grid">
       <div>
-        <div class="gallery">${p.photos?.length ? p.photos.map((s) => `<img src="${esc(s)}" alt="">`).join('') : `<div class="ph-wrap">${placeholder(p.category)}</div>`}</div>
+        <div class="gallery">${p.photos?.length ? p.photos.map((s) => `<img src="${esc(s)}" alt="">`).join('') : `<div class="ph-wrap tint-${p.category}">${placeholder(p.category)}${p.status === 'verhuurd' ? '<span class="ribbon">VERHUURD</span>' : ''}</div>`}</div>
         <div class="title-row">${statusBadge(p)} ${moderationBadge(p)}</div>
         <h1>${esc(p.title)}</h1>
         <dl class="facts">${facts.map(([k, v]) => `<div><dt>${k}</dt><dd>${esc(v)}</dd></div>`).join('')}</dl>
@@ -228,7 +269,7 @@ function reportDialog(p) {
     <h3>Pand melden</h3>
     <label>Reden<select name="reason">${Object.entries(REPORT_REASONS).map(([k, v]) => `<option value="${k}">${v}</option>`).join('')}</select></label>
     <label>Toelichting<textarea name="details" rows="3" maxlength="1000"></textarea></label>
-    <div class="row"><button value="cancel" class="btn ghost">Annuleren</button><button value="ok" class="btn primary">Versturen</button></div>
+    <div class="row"><button value="cancel" class="btn">Annuleren</button><button value="ok" class="btn primary">Versturen</button></div>
   </form>`;
   document.body.appendChild(d);
   d.showModal();
@@ -292,7 +333,7 @@ views.mijn = async (params) => {
     const list = await api.myProperties();
     el.innerHTML = list.length ? `<div class="rows">${list.map((p) => `
       <div class="rowcard">
-        <div class="thumb">${cover(p)}</div>
+        <div class="thumb tint-${p.category}">${cover(p)}</div>
         <div class="grow">
           <div class="title-row">${statusBadge(p)} ${moderationBadge(p)}</div>
           <a href="#/pand/${p.id}" class="h">${esc(p.title)}</a>
@@ -326,7 +367,7 @@ views.mijn = async (params) => {
     const t = new Date().toISOString();
     el.innerHTML = list.length ? `<div class="rows">${list.map((i) => `
       <div class="rowcard">
-        <div class="thumb">${i.property ? cover(i.property) : ''}</div>
+        <div class="thumb ${i.property ? 'tint-' + i.property.category : ''}">${i.property ? cover(i.property) : ''}</div>
         <div class="grow">
           ${i.property ? `<div class="title-row">${statusBadge(i.property)}</div><a class="h" href="#/pand/${i.property_id}">${esc(i.property.title)}</a>` : '<span class="muted">Pand verwijderd</span>'}
           <div class="muted">${icon('clock')} ${i.expires_at < t ? '<span class="err">Verlopen</span>' : `Geldig tot ${datum(i.expires_at)}`}</div>
@@ -395,7 +436,7 @@ views.aanbieden = async (params, id) => {
       </div>
       <p class="fine">${id ? 'Wijzig je tekst of foto\'s, dan wordt het pand opnieuw gecontroleerd. De status wijzigen gaat direct.' : 'Nieuwe panden worden eerst gecontroleerd voordat ze zichtbaar zijn. Meestal binnen een dag.'}</p>
       <div class="row">
-        ${id ? '<button type="button" class="btn ghost danger" id="del">Verwijderen</button>' : ''}
+        ${id ? '<button type="button" class="btn danger" id="del">Verwijderen</button>' : ''}
         <button class="btn primary">${id ? 'Opslaan' : 'Ter controle aanbieden'}</button>
       </div>
     </form>
@@ -486,7 +527,7 @@ views.admin = async () => {
     <h2>Ter controle (${queue.length})</h2>
     ${queue.length ? `<div class="rows">${queue.map((p) => `
       <div class="rowcard">
-        <div class="thumb">${cover(p)}</div>
+        <div class="thumb tint-${p.category}">${cover(p)}</div>
         <div class="grow"><a class="h" href="#/pand/${p.id}">${esc(p.title)}</a>
           <div class="muted">${esc(CATEGORIES[p.category])} · ${esc(p.city)}</div>
           <details><summary>Omschrijving</summary><p class="pre">${esc(p.description)}</p>
@@ -531,8 +572,8 @@ views['hoe-werkt-het'] = async () => {
     <ul><li>Altijd gratis.</li><li>Alleen de verhuurder van het pand ziet je gegevens.</li><li>Afmelden kan altijd.</li></ul>
     <h2>Waarom?</h2>
     <p>Elke week dat een woning of bedrijfsruimte leeg staat, is verlies voor de eigenaar én een gemiste plek voor iemand die zoekt.
-    We beginnen lokaal in Hengelo en breiden uit als het werkt.</p>
-    <p><a class="btn primary" href="#/aanbieden">Pand aanbieden</a> <a class="btn ghost" href="#/">Bekijk het aanbod</a></p>
+    We beginnen in Hengelo (Gld) en de dorpen eromheen, en breiden uit in de Achterhoek als het werkt.</p>
+    <p><a class="btn primary" href="#/aanbieden">Pand aanbieden</a> <a class="btn" href="#/">Bekijk het aanbod</a></p>
   </div>`;
 };
 
