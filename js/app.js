@@ -23,7 +23,7 @@ function statusBadge(p) {
   const label = p.status === 'binnenkort' && p.available_from
     ? `Vrij per ${new Date(p.available_from).toLocaleDateString('nl-NL', { day: 'numeric', month: 'short' })}`
     : STATUSES[p.status];
-  return `<span class="badge s-${p.status}">${esc(label)}</span>`;
+  return `<span class="status s-${p.status}">${esc(label)}</span>`;
 }
 function moderationBadge(p) {
   if (p.moderation === 'approved') return '';
@@ -46,30 +46,27 @@ function placeholder(cat) {
   return `<svg class="ph ph-${cat}" viewBox="0 0 120 120" aria-hidden="true"><g fill="none" stroke="currentColor" stroke-width="2.5" stroke-linejoin="round">${ICONS[cat] || ICONS.overig}</g></svg>`;
 }
 function cover(p) {
-  const ribbon = p.status === 'verhuurd' ? '<span class="ribbon">VERHUURD</span>' : '';
-  return p.photos?.length
-    ? `<img src="${esc(p.photos[0])}" alt="" loading="lazy">${ribbon}`
-    : `${placeholder(p.category)}${ribbon}`;
+  return p.photos?.length ? `<img src="${esc(p.photos[0])}" alt="" loading="lazy">` : placeholder(p.category);
 }
 function location_(p) {
   return [p.show_address !== false ? p.street : '', p.city].filter(Boolean).join(', ');
 }
-function wachtend(n) {
-  return `<b>${n}</b> op de shortlist`;
-}
 
 function card(p) {
-  const badge = p.status === 'verhuurd' ? '' : statusBadge(p);
+  const facts = [
+    CATEGORIES[p.category],
+    p.surface_m2 && `${p.surface_m2} m²`,
+    p.rooms && `${p.rooms} ${p.rooms === 1 ? 'kamer' : 'kamers'}`,
+  ].filter(Boolean);
+  const n = p.interest_count || 0;
   return `<a class="card" href="#/pand/${p.id}">
-    <div class="card-img tint-${p.category}">${cover(p)}${badge}</div>
+    <div class="card-img">${cover(p)}${statusBadge(p)}</div>
     <div class="card-body">
-      <div class="card-cat">${esc(CATEGORIES[p.category])}${p.surface_m2 ? `, ${p.surface_m2} m²` : ''}</div>
       <h3>${esc(p.title)}</h3>
       <div class="card-loc">${esc(location_(p))}</div>
-      <div class="card-foot">
-        <span class="price">${euro(p.rent_price) ? `${euro(p.rent_price)}<small> per maand</small>` : '<small>Prijs op aanvraag</small>'}</span>
-        <span class="count">${wachtend(p.interest_count || 0)}</span>
-      </div>
+      <div class="card-price">${euro(p.rent_price) ? `${euro(p.rent_price)} <small>per maand</small>` : '<small>Prijs op aanvraag</small>'}</div>
+      <div class="card-facts">${facts.map((f) => `<span>${esc(f)}</span>`).join('')}</div>
+      <div class="card-sl">${n ? `${n} ${n === 1 ? 'persoon' : 'mensen'} op de shortlist` : 'Nog niemand op de shortlist'}</div>
     </div>
   </a>`;
 }
@@ -95,82 +92,67 @@ function needLogin(next) {
 // ───────────────────────────────────────────── views
 const views = {};
 
+const GROUPS = { '': 'Alles', wonen: 'Wonen', bedrijf: 'Bedrijfsmatig' };
+
 views.home = async (params) => {
   const f = Object.fromEntries(params);
   const all = await api.listProperties({});
   const totalInterest = all.reduce((n, p) => n + (p.interest_count || 0), 0);
-  const rented = all.filter((p) => p.status === 'verhuurd').length;
-  const top = all.reduce((m, p) => ((p.interest_count || 0) > (m?.interest_count || 0) ? p : m), null);
-  const chip = (k, v) => {
-    const q = new URLSearchParams(f); if (k) q.set('category', k); else q.delete('category');
-    const qs = q.toString();
-    return `<a class="chip ${(f.category || '') === k ? 'on' : ''}" href="#/${qs ? '?' + qs : ''}">${v}</a>`;
+  const link = (over) => {
+    const q = new URLSearchParams({ ...f, ...over });
+    [...q.keys()].forEach((k) => { if (!q.get(k)) q.delete(k); });
+    return '#/' + (q.toString() ? '?' + q : '');
   };
+  const catOptions = Object.entries(CATEGORIES)
+    .filter(([k]) => !f.group || (f.group === 'wonen') === HOUSING.includes(k));
   app.innerHTML = `
   <section class="hero">
-    <div class="wrap hero-grid">
-      <div>
-        <h1>Verhuurd? Zet je toch op de lijst.</h1>
-        <p class="lead">Hier blijven huurpanden in Hengelo en omgeving staan, ook als er iemand in zit.
-        Meld je aan voor de woning, het kantoor of de schuur die je echt wilt. Wordt de huur opgezegd,
-        dan benadert de verhuurder eerst de shortlist.</p>
-        <div class="hero-cta">
-          <a class="btn primary" href="#/" id="toList">Bekijk het aanbod</a>
-          <a class="btn" href="#/aanbieden">Zet je pand erop</a>
+    <div class="wrap hero-inner">
+      <h1>Huurpanden in Hengelo en omgeving</h1>
+      <p class="lead">Ook panden die nu verhuurd zijn. Zet je op de shortlist en hoor het als eerste wanneer het vrijkomt.</p>
+      <form class="search" id="search">
+        <nav class="seg">${Object.entries(GROUPS).map(([k, v]) => `<a href="${link({ group: k, category: '' })}" class="${(f.group || '') === k ? 'on' : ''}">${v}</a>`).join('')}</nav>
+        <div class="search-row">
+          <input type="search" name="q" placeholder="Plaats, straat of trefwoord" value="${esc(f.q || '')}" aria-label="Zoeken">
+          <button class="btn primary">Zoeken</button>
         </div>
-        <div class="tally">
-          <div><b>${all.length}</b>panden</div>
-          <div><b>${rented}</b>nu verhuurd</div>
-          <div><b>${totalInterest}</b>mensen op een shortlist</div>
-        </div>
-      </div>
-      <div class="board-wrap" aria-hidden="true">
-        <div class="board"><div class="te">TE HUUR</div><div class="url">huurinhengelo.nl</div><div class="strip">VERHUURD</div></div>
-        <div class="pole"></div>
-        ${top ? `<div class="tag"><b>${top.interest_count}</b> wachten erop</div>` : ''}
-      </div>
+      </form>
+      <div class="stats"><span><b>${all.length}</b> panden</span><span><b>${totalInterest}</b> mensen op een shortlist</span></div>
     </div>
   </section>
-  <section class="flow">
-    <div class="wrap">
-      <h2>Van verhuurd naar nieuwe huurder, zonder leegstand</h2>
-      <ol>
-        <li><h3>Het pand blijft online</h3><p>De verhuurder zet al zijn panden erop, ook als ze verhuurd zijn.</p></li>
-        <li><h3>Jij meldt je alvast aan</h3><p>Je komt op de shortlist van dat ene pand. Je aanmelding is zes maanden geldig en je verlengt met één klik.</p></li>
-        <li><h3>Huur opgezegd: shortlist eerst</h3><p>De verhuurder mailt de shortlist voordat het pand leeg staat.</p></li>
-      </ol>
+  <section class="wrap">
+    <div class="how">
+      <div><span>1</span><section><h3>Panden blijven staan</h3><p>Ook als ze verhuurd zijn. Je ziet wat er in de buurt te huur is én wat er bezet is.</p></section></div>
+      <div><span>2</span><section><h3>Zet je op de shortlist</h3><p>Meld je aan voor het pand dat je wilt. Gratis, en zes maanden geldig.</p></section></div>
+      <div><span>3</span><section><h3>Als eerste benaderd</h3><p>Wordt de huur opgezegd, dan neemt de verhuurder eerst contact op met de shortlist.</p></section></div>
     </div>
-  </section>
-  <section class="wrap" id="aanbod">
-    <div class="listing-head">
-      <h2>Aanbod</h2>
-      <nav class="chips">${chip('', 'Alles')}${Object.entries(CATEGORIES).map(([k, v]) => chip(k, v)).join('')}</nav>
+    <div class="toolbar" id="aanbod">
+      <h2>Aanbod <small id="count"></small></h2>
+      <div class="filters">
+        <select id="f-cat" aria-label="Categorie"><option value="">Alle categorieën</option>
+          ${catOptions.map(([k, v]) => `<option value="${k}" ${f.category === k ? 'selected' : ''}>${v}</option>`).join('')}</select>
+        <select id="f-status" aria-label="Status"><option value="">Elke status</option>
+          ${Object.entries(STATUSES).map(([k, v]) => `<option value="${k}" ${f.status === k ? 'selected' : ''}>${v}</option>`).join('')}</select>
+        <select id="f-price" aria-label="Maximale huur"><option value="">Elke prijs</option>
+          ${[500, 750, 1000, 1500, 2000, 3000].map((n) => `<option value="${n}" ${String(f.maxPrice) === String(n) ? 'selected' : ''}>Tot ${euro(n)}</option>`).join('')}</select>
+      </div>
     </div>
-    <form class="filters" id="filters">
-      <input type="search" name="q" placeholder="Zoek op trefwoord of plaats" value="${esc(f.q || '')}">
-      <select name="status"><option value="">Elke status</option>
-        ${Object.entries(STATUSES).map(([k, v]) => `<option value="${k}" ${f.status === k ? 'selected' : ''}>${v}</option>`).join('')}
-      </select>
-      <input type="number" name="maxPrice" placeholder="Max. huur in €" min="0" step="50" value="${esc(f.maxPrice || '')}">
-      <button class="btn primary">Zoeken</button>
-    </form>
     <div id="results" class="grid"></div>
   </section>`;
-  $('#toList').addEventListener('click', (e) => { e.preventDefault(); $('#aanbod').scrollIntoView({ behavior: 'smooth' }); });
-  $('#filters').addEventListener('submit', (e) => {
-    e.preventDefault();
-    const q = new URLSearchParams([...new FormData(e.target)].filter(([, v]) => v));
-    if (f.category) q.set('category', f.category);
-    go('#/' + (q.toString() ? '?' + q : ''));
-  });
+  $('#search').addEventListener('submit', (e) => { e.preventDefault(); go(link({ q: new FormData(e.target).get('q') })); });
+  $('#f-cat').addEventListener('change', (e) => go(link({ category: e.target.value })));
+  $('#f-status').addEventListener('change', (e) => go(link({ status: e.target.value })));
+  $('#f-price').addEventListener('change', (e) => go(link({ maxPrice: e.target.value })));
   const clean = { ...f };
   if (clean.q) clean.q = clean.q.replace(/[,()%*]/g, ' ').trim();
   if (clean.maxPrice) clean.maxPrice = Number(clean.maxPrice);
+  if (clean.group) clean.categories = Object.keys(CATEGORIES).filter((k) => (clean.group === 'wonen') === HOUSING.includes(k));
+  delete clean.group;
   const list = Object.keys(clean).length ? await api.listProperties(clean) : all;
+  $('#count').textContent = `${list.length} ${list.length === 1 ? 'pand' : 'panden'}`;
   $('#results').innerHTML = list.length
     ? list.map(card).join('')
-    : `<div class="empty">Geen panden met deze filters. <a href="#/">Toon alles</a></div>`;
-  if (Object.keys(f).length) requestAnimationFrame(() => $('#aanbod').scrollIntoView());
+    : `<div class="empty">Geen panden gevonden. <a href="#/">Wis de filters</a></div>`;
 };
 
 views.pand = async (params, id) => {
@@ -185,7 +167,6 @@ views.pand = async (params, id) => {
     ['Oppervlakte', p.surface_m2 && `${p.surface_m2} m²`],
     ['Kamers', p.rooms],
     ['Huurprijs', euro(p.rent_price) ? `${euro(p.rent_price)} per maand${p.price_note ? ` (${p.price_note})` : ''}` : (p.price_note || 'Op aanvraag')],
-    ['Locatie', location_(p)],
     ['Beschikbaar vanaf', p.status !== 'verhuurd' && p.available_from ? datum(p.available_from) : null],
   ].filter(([, v]) => v);
 
@@ -230,9 +211,10 @@ views.pand = async (params, id) => {
     <a href="#/" class="back">← Terug naar het aanbod</a>
     <div class="detail-grid">
       <div>
-        <div class="gallery">${p.photos?.length ? p.photos.map((s) => `<img src="${esc(s)}" alt="">`).join('') : `<div class="ph-wrap tint-${p.category}">${placeholder(p.category)}${p.status === 'verhuurd' ? '<span class="ribbon">VERHUURD</span>' : ''}</div>`}</div>
+        <div class="gallery">${p.photos?.length ? p.photos.map((s) => `<img src="${esc(s)}" alt="">`).join('') : `<div class="ph-wrap">${placeholder(p.category)}</div>`}</div>
         <div class="title-row">${statusBadge(p)} ${moderationBadge(p)}</div>
         <h1>${esc(p.title)}</h1>
+        <p class="loc">${esc(location_(p))}</p>
         <dl class="facts">${facts.map(([k, v]) => `<div><dt>${k}</dt><dd>${esc(v)}</dd></div>`).join('')}</dl>
         <h2>Omschrijving</h2>
         <p class="pre">${esc(p.description)}</p>
@@ -333,7 +315,7 @@ views.mijn = async (params) => {
     const list = await api.myProperties();
     el.innerHTML = list.length ? `<div class="rows">${list.map((p) => `
       <div class="rowcard">
-        <div class="thumb tint-${p.category}">${cover(p)}</div>
+        <div class="thumb">${cover(p)}</div>
         <div class="grow">
           <div class="title-row">${statusBadge(p)} ${moderationBadge(p)}</div>
           <a href="#/pand/${p.id}" class="h">${esc(p.title)}</a>
@@ -367,7 +349,7 @@ views.mijn = async (params) => {
     const t = new Date().toISOString();
     el.innerHTML = list.length ? `<div class="rows">${list.map((i) => `
       <div class="rowcard">
-        <div class="thumb ${i.property ? 'tint-' + i.property.category : ''}">${i.property ? cover(i.property) : ''}</div>
+        <div class="thumb">${i.property ? cover(i.property) : ''}</div>
         <div class="grow">
           ${i.property ? `<div class="title-row">${statusBadge(i.property)}</div><a class="h" href="#/pand/${i.property_id}">${esc(i.property.title)}</a>` : '<span class="muted">Pand verwijderd</span>'}
           <div class="muted">${icon('clock')} ${i.expires_at < t ? '<span class="err">Verlopen</span>' : `Geldig tot ${datum(i.expires_at)}`}</div>
@@ -428,6 +410,10 @@ views.aanbieden = async (params, id) => {
       <label id="critWrap">Selectiecriteria <span class="muted">(verplicht bij woonruimte)</span>
         <textarea name="selection_criteria" rows="3" maxlength="2000" placeholder="Bijv. bruto inkomen minimaal 3× de kale huur; bij gelijke geschiktheid volgorde van aanmelding">${esc(p.selection_criteria)}</textarea>
         <span class="fine">Wet goed verhuurderschap: gebruik objectieve, niet-discriminerende criteria en maak ze openbaar.</span></label>
+      <div class="notice" id="occupiedNote">
+        <strong>Bewoonde woning:</strong> plaats alleen foto's van de buitenkant, uit respect voor de privacy van de huidige huurder.
+        <label class="check" style="margin-top:8px"><input type="checkbox" name="exterior_only" id="exteriorOnly" ${p.exterior_only ? 'checked' : ''}> Ik plaats alleen buitenfoto's van deze woning</label>
+      </div>
       <div>
         <div class="lbl">Foto's</div>
         <div class="photos" id="photos"></div>
@@ -446,6 +432,8 @@ views.aanbieden = async (params, id) => {
     $('#critWrap').style.display = HOUSING.includes(form.category.value) ? '' : 'none';
     form.selection_criteria.required = HOUSING.includes(form.category.value);
     $('#fromWrap').style.display = form.status.value === 'verhuurd' ? 'none' : '';
+    const occupied = HOUSING.includes(form.category.value) && form.status.value !== 'beschikbaar';
+    $('#occupiedNote').style.display = occupied ? '' : 'none';
   };
   form.category.addEventListener('change', sync); form.status.addEventListener('change', sync); sync();
   let newFiles = [];
@@ -466,6 +454,9 @@ views.aanbieden = async (params, id) => {
   form.addEventListener('submit', async (e) => {
     e.preventDefault();
     const fd = Object.fromEntries(new FormData(form));
+    if ($('#occupiedNote').style.display !== 'none' && (photos.length + newFiles.length) > 0 && !fd.exterior_only) {
+      toast('Bevestig dat je bij een bewoonde woning alleen buitenfoto\'s plaatst.', 'err'); $('#exteriorOnly').focus(); return;
+    }
     const num = (v) => (v === '' || v == null ? null : Number(v));
     const row = {
       ...(id ? { id } : {}),
@@ -475,6 +466,7 @@ views.aanbieden = async (params, id) => {
       show_address: !!fd.show_address, rent_price: num(fd.rent_price), surface_m2: num(fd.surface_m2), rooms: num(fd.rooms),
       price_note: fd.price_note.trim() || null, description: fd.description.trim(),
       selection_criteria: HOUSING.includes(fd.category) ? fd.selection_criteria.trim() : null,
+      exterior_only: !!fd.exterior_only,
       photos,
     };
     const btn = form.querySelector('button.primary'); btn.disabled = true; btn.textContent = 'Bezig…';
@@ -527,9 +519,10 @@ views.admin = async () => {
     <h2>Ter controle (${queue.length})</h2>
     ${queue.length ? `<div class="rows">${queue.map((p) => `
       <div class="rowcard">
-        <div class="thumb tint-${p.category}">${cover(p)}</div>
+        <div class="thumb">${cover(p)}</div>
         <div class="grow"><a class="h" href="#/pand/${p.id}">${esc(p.title)}</a>
-          <div class="muted">${esc(CATEGORIES[p.category])} · ${esc(p.city)}</div>
+          <div class="muted">${esc(CATEGORIES[p.category])}, ${esc(p.city)}, ${esc(STATUSES[p.status])}</div>
+          ${HOUSING.includes(p.category) && p.status !== 'beschikbaar' ? '<div class="fine err">Bewoonde woning: controleer dat er alleen buitenfoto\'s op staan.</div>' : ''}
           <details><summary>Omschrijving</summary><p class="pre">${esc(p.description)}</p>
           ${p.selection_criteria ? `<p class="pre"><strong>Selectiecriteria:</strong> ${esc(p.selection_criteria)}</p>` : ''}</details></div>
         <div class="actions">
@@ -567,13 +560,13 @@ views['hoe-werkt-het'] = async () => {
     <ul><li>Kortere leegstand: je hebt al geïnteresseerden vóór het pand leeg is.</li>
     <li>Minder werk: geen nieuwe advertentie- en bezichtigingsronde vanaf nul.</li>
     <li>Inzicht: je ziet hoeveel vraag er naar je pand is.</li>
-    <li>Nu gratis. Later een klein bedrag per pand per maand (we denken aan ongeveer € 2), ruim van tevoren aangekondigd.</li></ul>
+    <li>Gratis. Komen er ooit betaalde onderdelen, dan kondigen we dat ruim van tevoren aan.</li></ul>
     <h2>Voor huurders</h2>
     <ul><li>Altijd gratis.</li><li>Alleen de verhuurder van het pand ziet je gegevens.</li><li>Afmelden kan altijd.</li></ul>
     <h2>Waarom?</h2>
     <p>Elke week dat een woning of bedrijfsruimte leeg staat, is verlies voor de eigenaar én een gemiste plek voor iemand die zoekt.
     We beginnen in Hengelo (Gld) en de dorpen eromheen, en breiden uit in de Achterhoek als het werkt.</p>
-    <p><a class="btn primary" href="#/aanbieden">Pand aanbieden</a> <a class="btn" href="#/">Bekijk het aanbod</a></p>
+    <p><a class="btn primary" href="#/aanbieden">Pand aanbieden</a></p>
   </div>`;
 };
 
@@ -601,6 +594,7 @@ views.voorwaarden = async () => {
       <li>Geen koopwoningen, geen vakantieverhuur per nacht.</li>
       <li>Geen discriminerende eisen. Bij woonruimte publiceer je objectieve selectiecriteria.</li>
       <li>Vraag nooit om betaling vooraf buiten een huurcontract om, en vraag geen kopieën van ID's via het platform.</li>
+      <li>Is een woning bewoond, plaats dan alleen foto's van de buitenkant.</li>
       <li>Houd de status van je panden actueel.</li>
       <li>We mogen panden weigeren of verwijderen die niet aan deze regels voldoen.</li>
       <li>${SITE_NAME} is geen partij bij de huurovereenkomst.</li>

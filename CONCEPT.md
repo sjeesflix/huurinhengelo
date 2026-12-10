@@ -86,6 +86,7 @@ Het platform helpt hierbij en vermijdt zelf risico:
 - Interesses verlopen automatisch (zie hierboven).
 - Privacyverklaring op de site (concept, nog juridisch te laten checken).
 - Het exacte adres is optioneel: verhuurders kunnen alleen straat + postcode of alleen de wijk tonen.
+- **Bewoonde woningen: alleen buitenfoto's**, uit respect voor de zittende huurder. De verhuurder bevestigt dit bij het plaatsen, de database dwingt de bevestiging af, en de beheerder controleert het bij moderatie.
 
 ## Moderatie
 1. **Elk nieuw pand begint als *in afwachting*** en is pas zichtbaar na goedkeuring door de beheerder. Bij een lokale start is dit
@@ -100,13 +101,16 @@ Het platform helpt hierbij en vermijdt zelf risico:
 6. Foto's worden in de browser verkleind (max 1600 px) voordat ze geüpload worden; dat spaart opslag.
 
 ## Verdienmodel
-- **Fase 1 (nu):** volledig gratis. Doel: aanbod en tractie in Hengelo.
-- **Fase 2:** ca. **€ 2 per pand per maand** voor verhuurders, huurders altijd gratis. Een pand is maar één keer per maand leeg
-  voor het abonnement terugverdiend is, dus de waarde is makkelijk uit te leggen.
-  Betalingen via Mollie (NL, iDEAL, abonnementen).
-- **Mogelijke extra's:** uitgelicht pand, automatische meldingen naar de shortlist, statistieken
-  (hoeveel mensen bekeken/volgen je pand), koppeling voor makelaars en beheerders met veel panden.
-- Bestaande panden bij invoering van betalen: een overgangsperiode, zodat niemand verrast wordt.
+Geld is in het begin niet de drijfveer. Eerst moet het een groot platform worden: veel panden en veel mensen op shortlists.
+Pas dan is er waarde om op meerdere manieren uit te halen. Daarom:
+- **Fase 1 (nu):** volledig gratis, voor verhuurders én huurders. Doel: aanbod en bereik.
+- **Later, als er tractie is.** Mogelijke manieren, niet allemaal tegelijk:
+  - een bedrag per pand per maand voor verhuurders (bijvoorbeeld € 2 of meer, afhankelijk van de waarde die het oplevert);
+  - extra's voor verhuurders: automatische meldingen naar de shortlist, statistieken, uitgelichte panden;
+  - accounts voor makelaars en beheerders met veel panden;
+  - inzicht in de vraag per regio (geanonimiseerd) voor gemeenten, ondernemersverenigingen en beleggers;
+  - samenwerking met gemeenten rond leegstand.
+- Huurders blijven altijd gratis. Betaalde onderdelen worden ruim van tevoren aangekondigd.
 
 ## Groeipad
 1. **Hengelo (Gld)** — persoonlijk benaderen van verhuurders (eigen netwerk, ondernemers in het centrum, eigenaren op het bedrijventerrein, boeren met vrijgekomen schuren).
@@ -134,7 +138,7 @@ Optie: één platform met regionale domeinen (huurinhengelo.nl, huurindeachterho
 - Account verwijderen in de app
 
 **v3**
-- Betaalde abonnementen (Mollie)
+- Eerste verdienmodellen (zie Verdienmodel), betalingen via Mollie
 - Verificatie verhuurders, statistieken, makelaarsaccounts
 - Regio's
 

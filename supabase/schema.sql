@@ -56,11 +56,17 @@ create table if not exists public.properties (
                         check (status in ('beschikbaar','binnenkort','verhuurd')),
   available_from      date,
   photos              text[] not null default '{}',
+  exterior_only       boolean not null default false,  -- verhuurder verklaart: alleen buitenfoto's (bewoonde woning)
   moderation          text not null default 'pending'
                         check (moderation in ('pending','approved','rejected')),
   moderation_note     text,
   created_at          timestamptz not null default now(),
   updated_at          timestamptz not null default now(),
+  -- bewoonde woonruimte: alleen buitenfoto's (privacy zittende huurder)
+  constraint exterior_photos_when_occupied check (
+    category not in ('woning','appartement','kamer') or status = 'beschikbaar'
+    or cardinality(photos) = 0 or exterior_only
+  ),
   -- woonruimte: selectiecriteria verplicht (Wet goed verhuurderschap)
   constraint criteria_required_for_housing check (
     category not in ('woning','appartement','kamer')

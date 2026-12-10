@@ -95,6 +95,7 @@ class SupabaseBackend {
   async listProperties(f = {}) {
     let q = this.sb.from('properties').select('*').eq('moderation', 'approved');
     if (f.category) q = q.eq('category', f.category);
+    if (f.categories) q = q.in('category', f.categories);
     if (f.status) q = q.eq('status', f.status);
     if (f.city) q = q.ilike('city', f.city);
     if (f.maxPrice) q = q.lte('rent_price', f.maxPrice);
@@ -215,7 +216,7 @@ class SupabaseBackend {
 }
 
 // ───────────────────────────────────────────── Demo (localStorage)
-const KEY = 'hih-demo-v3';
+const KEY = 'hih-demo-v4';
 const uid = () => (crypto.randomUUID ? crypto.randomUUID() : String(Math.random()).slice(2));
 const now = () => new Date().toISOString();
 const plusMonths = (n) => { const d = new Date(); d.setMonth(d.getMonth() + n); return d.toISOString(); };
@@ -305,6 +306,7 @@ class DemoBackend {
     return this.db.properties
       .filter((p) => p.moderation === 'approved')
       .filter((p) => !f.category || p.category === f.category)
+      .filter((p) => !f.categories || f.categories.includes(p.category))
       .filter((p) => !f.status || p.status === f.status)
       .filter((p) => !f.city || p.city.toLowerCase() === f.city.toLowerCase())
       .filter((p) => !f.maxPrice || (p.rent_price != null && p.rent_price <= f.maxPrice))
