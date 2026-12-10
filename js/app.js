@@ -1,9 +1,9 @@
-import { createBackend, REPORT_REASONS } from './data.js';
+import { createBackend, REPORT_REASONS } from './data.js?v=202612101934';
 import {
   CATEGORIES, HOUSING, SUBTYPES, STATUSES, fieldsFor, fieldLabel, fieldOptions,
   subtypeLabel, addressLine, makeTitle, normalizePostcode, getVal,
-} from './fields.js';
-import { SITE_NAME, DEFAULT_CITY } from './config.js';
+} from './fields.js?v=202612101934';
+import { SITE_NAME, DEFAULT_CITY } from './config.js?v=202612101934';
 
 const app = document.getElementById('app');
 let api;

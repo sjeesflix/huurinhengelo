@@ -1,8 +1,8 @@
 // Datalaag: één interface, twee implementaties.
 //  - SupabaseBackend: met database (als config.js is ingevuld)
 //  - DemoBackend: zonder database; alles in de browser van de bezoeker, met voorbeeldpanden
-import { SUPABASE_URL, SUPABASE_ANON_KEY } from './config.js';
-import { makeTitle } from './fields.js';
+import { SUPABASE_URL, SUPABASE_ANON_KEY } from './config.js?v=202612101934';
+import { makeTitle } from './fields.js?v=202612101934';
 
 export const REPORT_REASONS = {
   klopt_niet: 'Informatie klopt niet',
